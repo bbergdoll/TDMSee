@@ -200,6 +200,9 @@ final class TDMSViewModel: ObservableObject {
         error = nil
         selectedChannelIDs.removeAll()
         channelData.removeAll()
+        // A filter left over from the previous file would silently hide channels in this
+        // one, and the count in the sidebar header would not match what is listed.
+        searchText = ""
         activeReadWindowStart = max(0, readStartIndex)
         activeReadWindowCount = max(1, readPointCount)
         resetTabs()
