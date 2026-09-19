@@ -52,6 +52,9 @@ struct TDMSUnitChart: View {
     @State private var scrollEventMonitor: Any?
 #endif
 
+    /// Share of the data's y-range left clear above and below it in the default view.
+    private static let yHeadroomFraction = 0.05
+
     struct Series: Identifiable {
         let id: UUID
         let name: String
@@ -204,7 +207,12 @@ struct TDMSUnitChart: View {
             let delta = max(1e-9, abs(maxValue) * 0.01)
             return YDomain(min: minValue - delta, max: maxValue + delta, length: 2 * delta)
         }
-        return YDomain(min: minValue, max: maxValue, length: maxValue - minValue)
+        // Headroom above and below, so the extremes of a trace are visible as peaks
+        // rather than being flattened against the top and bottom of the plot.
+        let padding = (maxValue - minValue) * Self.yHeadroomFraction
+        let lower = minValue - padding
+        let upper = maxValue + padding
+        return YDomain(min: lower, max: upper, length: upper - lower)
     }
 
     // Legacy helpers kept for cursor readout (operates on the already-built series).
@@ -784,8 +792,9 @@ struct TDMSUnitChart: View {
         if let visible = visibleYDomain {
             current = visible
         } else {
-            let inset = max((yDomain.max - yDomain.min) * 0.05, 1e-9)
-            current = (yDomain.min + inset)...(yDomain.max - inset)
+            // The full domain already carries its headroom; insetting again here would
+            // quietly zoom in on the first scroll.
+            current = yDomain.range
             visibleYDomain = current
         }
 
