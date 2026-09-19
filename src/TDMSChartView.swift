@@ -481,6 +481,13 @@ struct TDMSUnitChart: View {
         // visibleXLength remain the source of truth; only the rendering changed.
         .chartXScale(domain: visibleXRange)
         .chartYScale(domain: safeYRange)
+        // Swift Charts happily draws marks that fall outside the scale domain, and
+        // buildSeries deliberately keeps a 5% margin of off-screen points so line
+        // segments join up at the edges. The scroll view used to clip them; without it
+        // they spill across the whole view, so clip the plot area explicitly.
+        .chartPlotStyle { plotArea in
+            plotArea.clipped()
+        }
 
         return baseChart
         .onAppear {
