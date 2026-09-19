@@ -23,6 +23,11 @@ struct TDMSidebarView: View {
                 sidebarContent
             }
             .listStyle(.sidebar)
+
+            if viewModel.tdmsFile != nil {
+                Divider()
+                selectionFooter
+            }
         }
         .onChange(of: viewModel.tdmsFile?.id) {
             // When a new file loads, clear any collapse state so all groups start open.
@@ -47,6 +52,19 @@ struct TDMSidebarView: View {
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 8)
+    }
+
+    /// Pinned below the channel list. As a trailing section it sat past 198 rows of
+    /// channels, so the one thing it reports — how many are selected — was only visible
+    /// to someone who had already scrolled to the end.
+    private var selectionFooter: some View {
+        Text(viewModel.selectionCountText)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
     }
 
     @ViewBuilder
@@ -90,12 +108,6 @@ struct TDMSidebarView: View {
                         }
                     }
                 }
-            }
-
-            Section("Selection") {
-                Text(viewModel.selectionCountText)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         } else {
             VStack(alignment: .leading, spacing: 8) {
