@@ -8,26 +8,51 @@ struct TDMSidebarView: View {
     @State private var collapsedGroupIDs: Set<UUID> = []
 
     var body: some View {
-        List {
-            sidebarContent
+        // The header sits outside the List on purpose. As a row it scrolled away with
+        // everything else, and because a List extends its scroll view up into the
+        // title-bar area, channel rows ran into the top edge of the window and collided
+        // with the traffic lights. Outside the List it stays put and gives the rows a
+        // boundary to stop at.
+        VStack(spacing: 0) {
+            if viewModel.tdmsFile != nil {
+                channelsHeader
+                Divider()
+            }
+
+            List {
+                sidebarContent
+            }
+            .listStyle(.sidebar)
         }
-        .listStyle(.sidebar)
         .onChange(of: viewModel.tdmsFile?.id) {
             // When a new file loads, clear any collapse state so all groups start open.
             collapsedGroupIDs.removeAll()
         }
     }
 
+    /// Pinned above the channel list: the section title and the bulk selection buttons.
+    private var channelsHeader: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Channels")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            HStack {
+                Button("Select All") { viewModel.selectAllChannels() }
+                Button("Deselect All") { viewModel.deselectAllChannels() }
+            }
+            .font(.caption)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+    }
+
     @ViewBuilder
     private var sidebarContent: some View {
         if let file = viewModel.tdmsFile {
-            Section("Channels") {
-                HStack {
-                    Button("Select All") { viewModel.selectAllChannels() }
-                    Button("Deselect All") { viewModel.deselectAllChannels() }
-                }
-                .font(.caption)
-
+            Section {
                 ForEach(file.groups) { group in
                     if viewModel.hasVisibleChannels(in: group) {
                         VStack(alignment: .leading, spacing: 4) {
