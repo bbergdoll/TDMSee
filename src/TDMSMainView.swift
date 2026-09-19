@@ -130,9 +130,13 @@ struct TDMSMainView: View {
         }
 
         ToolbarItem(placement: .primaryAction) {
-            TextField("Channel Filter (e.g. CAN*)", text: $viewModel.searchText)
-                .textFieldStyle(.roundedBorder)
-                .frame(minWidth: 260)
+            // Nothing to filter until a file is open, and the same guard is already on
+            // the view picker and the export button above.
+            if viewModel.tdmsFile != nil {
+                TextField("Channel Filter (e.g. CAN*)", text: $viewModel.searchText)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 260)
+            }
         }
     }
 }
