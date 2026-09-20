@@ -76,6 +76,16 @@ final class TDMSViewModel: ObservableObject {
         selectedChannels.filter(matchesChannelFilter(_:))
     }
 
+    /// The group a channel belongs to. Channel names are only unique within a group,
+    /// so anything that identifies a channel to the user needs this to disambiguate.
+    func groupName(forChannelID id: UUID) -> String? {
+        guard let file = tdmsFile else { return nil }
+        for group in file.groups where group.channels.contains(where: { $0.id == id }) {
+            return group.name
+        }
+        return nil
+    }
+
     var selectionCountText: String {
         "\(selectedChannelIDs.count) selected"
     }

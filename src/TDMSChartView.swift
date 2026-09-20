@@ -20,6 +20,7 @@ struct TDMSChartView: View {
             TDMSUnitChart(
                 unit: unitTitle,
                 channels: channels,
+                labels: chartLabels(for: channels),
                 dataMap: viewModel.channelData,
                 cursorX: $cursorX
             )
@@ -27,11 +28,36 @@ struct TDMSChartView: View {
         }
         .padding()
     }
+
+    /// Legend labels for the plotted channels.
+    ///
+    /// A channel name is only unique within its group, so two groups can each offer a
+    /// CANWaveformHigh. Those are qualified with the group name; everything else keeps
+    /// its plain name so the common case stays readable.
+    private func chartLabels(for channels: [TDMSChannel]) -> [UUID: String] {
+        var counts: [String: Int] = [:]
+        for channel in channels {
+            counts[channel.name, default: 0] += 1
+        }
+
+        var labels: [UUID: String] = [:]
+        for channel in channels {
+            if counts[channel.name, default: 0] > 1,
+               let group = viewModel.groupName(forChannelID: channel.id) {
+                labels[channel.id] = "\(group) · \(channel.name)"
+            } else {
+                labels[channel.id] = channel.name
+            }
+        }
+        return labels
+    }
 }
 
 struct TDMSUnitChart: View {
     let unit: String
     let channels: [TDMSChannel]
+    /// Channel id -> legend label, group-qualified where names repeat.
+    let labels: [UUID: String]
     let dataMap: [UUID: TDMSChannelData]
     @Binding var cursorX: Double?
     @State private var visibleXLength: Double?
@@ -43,20 +69,17 @@ struct TDMSUnitChart: View {
     @State private var gestureStartXLength: Double?
     @State private var gestureStartScrollX: Double?
     @State private var gestureStartYDomain: ClosedRange<Double>?
-    @State private var yPanStartDomain: ClosedRange<Double>?
-    @State private var xPanStartScroll: Double?
-    @State private var dragPanAxis: DragPanAxis?
+    /// Rubber-band selection, in the chart overlay's coordinate space. Non-nil only
+    /// while a drag is in flight.
+    @State private var selectionStart: CGPoint?
+    @State private var selectionCurrent: CGPoint?
     @State private var isHoveringChart = false
 #if os(macOS)
     @State private var scrollEventMonitor: Any?
 #endif
-    @State private var chartHeight: CGFloat = 320
-    @State private var chartWidth: CGFloat = 640
 
-    private enum DragPanAxis {
-        case x
-        case y
-    }
+    /// Share of the data's y-range left clear above and below it in the default view.
+    private static let yHeadroomFraction = 0.05
 
     struct Series: Identifiable {
         let id: UUID
@@ -68,6 +91,11 @@ struct TDMSUnitChart: View {
 
     struct ChartPoint: Identifiable {
         let id: String
+        /// The channel this point came from. LineMark connects points that share a
+        /// series value, so this has to be the channel's identity rather than its
+        /// name — two groups can hold channels with the same name, and joining their
+        /// points into one line produced a trace that was not in either channel.
+        let seriesID: String
         let channelName: String
         let x: Double
         let y: Double
@@ -147,7 +175,8 @@ struct TDMSUnitChart: View {
                 finalY = filteredY
             }
 
-            result.append(Series(id: channel.id, name: channel.name, color: channel.color, x: finalX, y: finalY))
+            let label = labels[channel.id] ?? channel.name
+            result.append(Series(id: channel.id, name: label, color: channel.color, x: finalX, y: finalY))
         }
         return result
     }
@@ -156,6 +185,10 @@ struct TDMSUnitChart: View {
         let min: Double
         let max: Double
         let length: Double
+
+        var range: ClosedRange<Double> {
+            min...max
+        }
     }
 
     private struct YDomain {
@@ -206,7 +239,12 @@ struct TDMSUnitChart: View {
             let delta = max(1e-9, abs(maxValue) * 0.01)
             return YDomain(min: minValue - delta, max: maxValue + delta, length: 2 * delta)
         }
-        return YDomain(min: minValue, max: maxValue, length: maxValue - minValue)
+        // Headroom above and below, so the extremes of a trace are visible as peaks
+        // rather than being flattened against the top and bottom of the plot.
+        let padding = (maxValue - minValue) * Self.yHeadroomFraction
+        let lower = minValue - padding
+        let upper = maxValue + padding
+        return YDomain(min: lower, max: upper, length: upper - lower)
     }
 
     // Legacy helpers kept for cursor readout (operates on the already-built series).
@@ -247,6 +285,71 @@ struct TDMSUnitChart: View {
 
         let ratio = (x - x0) / (x1 - x0)
         return series.y[lower] + ratio * (series.y[upper] - series.y[lower])
+    }
+
+    /// The x window actually rendered, derived from the same scrollX and
+    /// visibleXLength that every zoom and pan path already writes to.
+    private var visibleXRange: ClosedRange<Double> {
+        guard let domain else { return 0.0...1.0 }
+        let length = min(visibleXLength ?? domain.length, domain.length)
+        return normalizedRange(lower: scrollX, upper: scrollX + length, fallback: domain.range)
+    }
+
+    /// Zooms to the region the user dragged out.
+    ///
+    /// In x-only mode the vertical extent of the drag is ignored, so a careless
+    /// diagonal still gives the x range the user meant.
+    private func zoomToSelection(from start: CGPoint, to end: CGPoint, proxy: ChartProxy, geometry: GeometryProxy) {
+        guard let xDomain = domain, let plotFrame = proxy.plotFrame else { return }
+        let frame = geometry[plotFrame]
+        let zoomMode = TDMSChartZoomMode(rawValue: zoomModeRawValue) ?? .xAndY
+
+        let left = Swift.min(start.x, end.x) - frame.origin.x
+        let right = Swift.max(start.x, end.x) - frame.origin.x
+        guard let a: Double = proxy.value(atX: left),
+              let b: Double = proxy.value(atX: right) else { return }
+
+        let lower = Swift.min(a, b)
+        let upper = Swift.max(a, b)
+        // Refuse to zoom past the resolution the reader can supply.
+        let minLength = xDomain.length * 0.005
+        visibleXLength = Swift.min(Swift.max(upper - lower, minLength), xDomain.length)
+        scrollX = lower
+        clampScrollX(to: xDomain)
+
+        guard zoomMode == .xAndY, let yDomain else { return }
+        let top = Swift.min(start.y, end.y) - frame.origin.y
+        let bottom = Swift.max(start.y, end.y) - frame.origin.y
+        // y is inverted in view space: the top of the rectangle is the larger value.
+        guard let high: Double = proxy.value(atY: top),
+              let low: Double = proxy.value(atY: bottom) else { return }
+        visibleYDomain = normalizedRange(
+            lower: Swift.min(low, high),
+            upper: Swift.max(low, high),
+            fallback: yDomain.range
+        )
+        clampYDomain(to: yDomain)
+    }
+
+    /// The band drawn while dragging. In x-only mode it spans the full plot height,
+    /// which is also what the zoom will do.
+    @ViewBuilder
+    private func selectionRectangle(in geometry: GeometryProxy, proxy: ChartProxy) -> some View {
+        if let start = selectionStart, let current = selectionCurrent, let plotFrame = proxy.plotFrame {
+            let frame = geometry[plotFrame]
+            let zoomMode = TDMSChartZoomMode(rawValue: zoomModeRawValue) ?? .xAndY
+            let x = Swift.min(start.x, current.x)
+            let width = Swift.abs(current.x - start.x)
+            let y = zoomMode == .xAndY ? Swift.min(start.y, current.y) : frame.minY
+            let height = zoomMode == .xAndY ? Swift.abs(current.y - start.y) : frame.height
+
+            Rectangle()
+                .fill(Color.accentColor.opacity(0.15))
+                .overlay(Rectangle().stroke(Color.accentColor.opacity(0.6), lineWidth: 1))
+                .frame(width: width, height: height)
+                .position(x: x + width / 2, y: y + height / 2)
+                .allowsHitTesting(false)
+        }
     }
 
     /// Shrinks the visible x-window around the current viewport center.
@@ -294,6 +397,7 @@ struct TDMSUnitChart: View {
                 points.append(
                     ChartPoint(
                         id: "\(series.id.uuidString)-\(idx)",
+                        seriesID: series.id.uuidString,
                         channelName: series.name,
                         x: series.x[idx],
                         y: series.y[idx]
@@ -385,7 +489,8 @@ struct TDMSUnitChart: View {
                 if chartStyle == .line || chartStyle == .lineAndPoints {
                     LineMark(
                         x: .value("Time (s)", point.x),
-                        y: .value("Y", point.y)
+                        y: .value("Y", point.y),
+                        series: .value("Series", point.seriesID)
                     )
                     .foregroundStyle(by: .value("Channel", point.channelName))
                     .lineStyle(.init(lineWidth: 2))
@@ -411,17 +516,22 @@ struct TDMSUnitChart: View {
         }
         .chartLegend(position: .top, alignment: .leading)
         .chartForegroundStyleScale(domain: styleDomain, range: styleRange)
-        .chartScrollableAxes(.horizontal)
-        .chartScrollPosition(x: $scrollX)
+        // The x viewport is an explicit scale rather than chartScrollableAxes +
+        // chartScrollPosition. Those wrap the Chart in a scroll view which, on macOS,
+        // owns dragging and magnification outright — any gesture attached outside it
+        // loses, which is why pinch and drag both did nothing. scrollX and
+        // visibleXLength remain the source of truth; only the rendering changed.
+        .chartXScale(domain: visibleXRange)
         .chartYScale(domain: safeYRange)
-
-        return Group {
-            if let visibleXLength {
-                baseChart.chartXVisibleDomain(length: visibleXLength)
-            } else {
-                baseChart
-            }
+        // Swift Charts happily draws marks that fall outside the scale domain, and
+        // buildSeries deliberately keeps a 5% margin of off-screen points so line
+        // segments join up at the edges. The scroll view used to clip them; without it
+        // they spill across the whole view, so clip the plot area explicitly.
+        .chartPlotStyle { plotArea in
+            plotArea.clipped()
         }
+
+        return baseChart
         .onAppear {
             syncVisibleDomain()
             isHoveringChart = true
@@ -442,75 +552,55 @@ struct TDMSUnitChart: View {
             // Reset viewport when the set of plotted channels changes.
             resetDomainsForCurrentSeries()
         }
-        .simultaneousGesture(
-            MagnifyGesture()
-                .onChanged { value in
-                    applyPinchZoom(magnification: value.magnification)
-                }
-                .onEnded { _ in
-                    endPinchZoom()
-                }
-        )
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 1)
-                .onChanged { value in
-                    // Lock each drag to one axis so x/y pans do not fight.
-                    if dragPanAxis == nil {
-                        dragPanAxis = abs(value.translation.width) >= abs(value.translation.height) ? .x : .y
-                    }
-                    switch dragPanAxis {
-                    case .x:
-                        handleXAxisPan(
-                            translationX: value.translation.width,
-                            plotWidth: chartWidth
-                        )
-                    case .y:
-                        handleYAxisPan(
-                            translationY: value.translation.height,
-                            plotHeight: chartHeight
-                        )
-                    case .none:
-                        break
-                    }
-                }
-                .onEnded { _ in
-                    yPanStartDomain = nil
-                    xPanStartScroll = nil
-                    dragPanAxis = nil
-                }
-        )
-        .background(
-            GeometryReader { geometry in
-                Color.clear
-                    .onAppear {
-                        chartHeight = geometry.size.height
-                        chartWidth = geometry.size.width
-                    }
-                    .onChange(of: geometry.size.height) {
-                        chartHeight = geometry.size.height
-                    }
-                    .onChange(of: geometry.size.width) {
-                        chartWidth = geometry.size.width
-                    }
-            }
-        )
+        // One overlay owns every pointer interaction. Sitting inside the chart rather
+        // than around it, it is the first responder for the gestures below.
         .chartOverlay { proxy in
-            if cursorModeEnabled {
-                GeometryReader { geometry in
-                    Rectangle().fill(.clear).contentShape(Rectangle())
-                        .simultaneousGesture(
-                            SpatialTapGesture()
-                                .onEnded { value in
-                                    if let plotFrame = proxy.plotFrame {
-                                        let origin = geometry[plotFrame].origin
-                                        let xLocation = value.location.x - origin.x
-                                        if let xValue: Double = proxy.value(atX: xLocation) {
-                                            cursorX = xValue
-                                        }
-                                    }
+            GeometryReader { geometry in
+                Rectangle()
+                    .fill(.clear)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        // minimumDistance 0 so a plain click still arrives; onEnded
+                        // decides whether it was a click or a drag.
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                if selectionStart == nil {
+                                    selectionStart = value.startLocation
                                 }
-                        )
-                }
+                                selectionCurrent = value.location
+                            }
+                            .onEnded { value in
+                                let start = selectionStart ?? value.startLocation
+                                selectionStart = nil
+                                selectionCurrent = nil
+
+                                // Too small to be a deliberate selection: treat it as a
+                                // click, which is how the cursor gets placed.
+                                if abs(value.location.x - start.x) < 4,
+                                   abs(value.location.y - start.y) < 4 {
+                                    guard cursorModeEnabled, let plotFrame = proxy.plotFrame else { return }
+                                    let origin = geometry[plotFrame].origin
+                                    if let xValue: Double = proxy.value(atX: value.location.x - origin.x) {
+                                        cursorX = xValue
+                                    }
+                                    return
+                                }
+
+                                zoomToSelection(from: start, to: value.location, proxy: proxy, geometry: geometry)
+                            }
+                    )
+                    .simultaneousGesture(
+                        MagnifyGesture()
+                            .onChanged { value in
+                                applyPinchZoom(magnification: value.magnification)
+                            }
+                            .onEnded { _ in
+                                endPinchZoom()
+                            }
+                    )
+                    .overlay {
+                        selectionRectangle(in: geometry, proxy: proxy)
+                    }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .tdmsChartZoomIn)) { _ in
@@ -541,9 +631,17 @@ struct TDMSUnitChart: View {
             guard isHoveringChart else { return event }
             let dx = event.scrollingDeltaX
             let dy = event.scrollingDeltaY
-            guard abs(dy) > abs(dx), abs(dy) > 0.01 else { return event }
-            handleYAxisScroll(deltaY: dy)
-            return nil
+            // Dragging now selects a region to zoom into, so panning lives here: the
+            // dominant axis of a two-finger scroll decides which way the viewport moves.
+            if abs(dy) > abs(dx), abs(dy) > 0.01 {
+                handleYAxisScroll(deltaY: dy)
+                return nil
+            }
+            if abs(dx) > 0.01 {
+                handleXAxisScroll(deltaX: dx)
+                return nil
+            }
+            return event
         }
     }
 
@@ -709,62 +807,15 @@ struct TDMSUnitChart: View {
         }
         cursorX = nil
         endPinchZoom()
-        yPanStartDomain = nil
     }
 
-    /// Pans the y-axis viewport based on drag translation.
-    private func handleYAxisPan(translationY: CGFloat, plotHeight: CGFloat) {
-        guard let yDomain = yDomain else { return }
-        guard plotHeight > 0 else { return }
-
-        if yPanStartDomain == nil {
-            let current = visibleYDomain ?? yDomain.range
-            let fullSpan = yDomain.max - yDomain.min
-            let currentSpan = current.upperBound - current.lowerBound
-            if fullSpan > 0, currentSpan >= fullSpan * 0.999 {
-                // If fully zoomed out, seed a small inset so Y pan has room to move.
-                let inset = fullSpan * 0.05
-                yPanStartDomain = (yDomain.min + inset)...(yDomain.max - inset)
-                visibleYDomain = yPanStartDomain
-            } else {
-                yPanStartDomain = current
-            }
-        }
-        guard let startDomain = yPanStartDomain else { return }
-
-        let span = startDomain.upperBound - startDomain.lowerBound
-        guard span > 0 else { return }
-
-        let delta = Double(translationY / plotHeight) * span
-        var lower = startDomain.lowerBound + delta
-        var upper = startDomain.upperBound + delta
-
-        if lower < yDomain.min {
-            upper += yDomain.min - lower
-            lower = yDomain.min
-        }
-        if upper > yDomain.max {
-            lower -= upper - yDomain.max
-            upper = yDomain.max
-        }
-
-        visibleYDomain = normalizedRange(lower: lower, upper: upper, fallback: yDomain.range)
-    }
-
-    /// Pans the x-axis viewport based on drag translation.
-    private func handleXAxisPan(translationX: CGFloat, plotWidth: CGFloat) {
+    /// Pans the x-axis viewport from trackpad/mouse wheel horizontal scroll.
+    private func handleXAxisScroll(deltaX: CGFloat) {
         guard let xDomain = domain else { return }
-        let visibleLength = visibleXLength ?? xDomain.length
-        guard visibleLength < xDomain.length else { return }
-        guard plotWidth > 0 else { return }
-
-        if xPanStartScroll == nil {
-            xPanStartScroll = scrollX
-        }
-        guard let start = xPanStartScroll else { return }
-
-        let delta = Double(translationX / plotWidth) * visibleLength
-        scrollX = start - delta
+        let length = visibleXLength ?? xDomain.length
+        // Nothing to pan to when the whole domain is already on screen.
+        guard length < xDomain.length else { return }
+        scrollX -= Double(deltaX) * length / 120.0
         clampScrollX(to: xDomain)
     }
 
@@ -775,8 +826,9 @@ struct TDMSUnitChart: View {
         if let visible = visibleYDomain {
             current = visible
         } else {
-            let inset = max((yDomain.max - yDomain.min) * 0.05, 1e-9)
-            current = (yDomain.min + inset)...(yDomain.max - inset)
+            // The full domain already carries its headroom; insetting again here would
+            // quietly zoom in on the first scroll.
+            current = yDomain.range
             visibleYDomain = current
         }
 
