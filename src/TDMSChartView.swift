@@ -20,6 +20,7 @@ struct TDMSChartView: View {
             TDMSUnitChart(
                 unit: unitTitle,
                 channels: channels,
+                labels: chartLabels(for: channels),
                 dataMap: viewModel.channelData,
                 cursorX: $cursorX
             )
@@ -27,11 +28,36 @@ struct TDMSChartView: View {
         }
         .padding()
     }
+
+    /// Legend labels for the plotted channels.
+    ///
+    /// A channel name is only unique within its group, so two groups can each offer a
+    /// CANWaveformHigh. Those are qualified with the group name; everything else keeps
+    /// its plain name so the common case stays readable.
+    private func chartLabels(for channels: [TDMSChannel]) -> [UUID: String] {
+        var counts: [String: Int] = [:]
+        for channel in channels {
+            counts[channel.name, default: 0] += 1
+        }
+
+        var labels: [UUID: String] = [:]
+        for channel in channels {
+            if counts[channel.name, default: 0] > 1,
+               let group = viewModel.groupName(forChannelID: channel.id) {
+                labels[channel.id] = "\(group) · \(channel.name)"
+            } else {
+                labels[channel.id] = channel.name
+            }
+        }
+        return labels
+    }
 }
 
 struct TDMSUnitChart: View {
     let unit: String
     let channels: [TDMSChannel]
+    /// Channel id -> legend label, group-qualified where names repeat.
+    let labels: [UUID: String]
     let dataMap: [UUID: TDMSChannelData]
     @Binding var cursorX: Double?
     @State private var visibleXLength: Double?
@@ -65,6 +91,11 @@ struct TDMSUnitChart: View {
 
     struct ChartPoint: Identifiable {
         let id: String
+        /// The channel this point came from. LineMark connects points that share a
+        /// series value, so this has to be the channel's identity rather than its
+        /// name — two groups can hold channels with the same name, and joining their
+        /// points into one line produced a trace that was not in either channel.
+        let seriesID: String
         let channelName: String
         let x: Double
         let y: Double
@@ -144,7 +175,8 @@ struct TDMSUnitChart: View {
                 finalY = filteredY
             }
 
-            result.append(Series(id: channel.id, name: channel.name, color: channel.color, x: finalX, y: finalY))
+            let label = labels[channel.id] ?? channel.name
+            result.append(Series(id: channel.id, name: label, color: channel.color, x: finalX, y: finalY))
         }
         return result
     }
@@ -365,6 +397,7 @@ struct TDMSUnitChart: View {
                 points.append(
                     ChartPoint(
                         id: "\(series.id.uuidString)-\(idx)",
+                        seriesID: series.id.uuidString,
                         channelName: series.name,
                         x: series.x[idx],
                         y: series.y[idx]
@@ -456,7 +489,8 @@ struct TDMSUnitChart: View {
                 if chartStyle == .line || chartStyle == .lineAndPoints {
                     LineMark(
                         x: .value("Time (s)", point.x),
-                        y: .value("Y", point.y)
+                        y: .value("Y", point.y),
+                        series: .value("Series", point.seriesID)
                     )
                     .foregroundStyle(by: .value("Channel", point.channelName))
                     .lineStyle(.init(lineWidth: 2))
