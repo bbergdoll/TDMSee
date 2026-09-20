@@ -21,9 +21,15 @@ struct TDMSeeApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(viewModel: viewModel)
+#if os(macOS)
                 // A channel table wants vertical room; the previous default opened short
                 // enough that only a handful of samples were visible at a time.
+                //
+                // macOS only. An iPad window is whatever the system gives it, and a 900pt
+                // floor is wider than an 11-inch iPad in portrait (834pt), so applying this
+                // there clips the layout instead of protecting it.
                 .frame(minWidth: 900, minHeight: 600)
+#endif
         }
 #if os(macOS)
         .defaultSize(width: 1280, height: 900)
