@@ -4,6 +4,10 @@ import UniformTypeIdentifiers
 struct TDMSMainView: View {
     @ObservedObject var viewModel: TDMSViewModel
     @State private var isShowingAlert = false
+    /// The metadata inspector is a pop-out trailing panel rather than a fixed third
+    /// column, so it can be dismissed to give the table/graph the full width and
+    /// re-summoned from the toolbar. Persisted so the choice survives relaunch.
+    @AppStorage("inspectorPresented") private var showInspector = true
 
     // Break out columns to reduce type-checker work
     // These minimums are what the split view will not go below, so together they set the
@@ -17,26 +21,41 @@ struct TDMSMainView: View {
     private var contentColumn: some View {
         TDMSDetailView(viewModel: viewModel)
             .navigationSplitViewColumnWidth(min: 380, ideal: 760)
+#if os(iOS)
+            // macOS surfaces every control in the unified window title bar. iPad has no
+            // such bar, so the essential actions live in this column's navigation bar and
+            // the channel filter becomes a standard search field.
+            .toolbar { iOSToolbarContent }
+            .searchable(
+                text: $viewModel.searchText,
+                placement: .navigationBarDrawer(displayMode: .automatic),
+                prompt: "Filter Channels (e.g. CAN*)"
+            )
+#endif
     }
 
     private var inspectorColumn: some View {
         TDMSInspectorView(viewModel: viewModel)
-            // 380 rather than a rounder number: metadata rows are a label on the left and
-            // a right-aligned value, and below about this width the longer property names
-            // start colliding with their values.
-            .navigationSplitViewColumnWidth(min: 240, ideal: 380)
+            // Metadata rows are a label on the left and a right-aligned value; below about
+            // 220pt the longer property names start colliding with their values. The ideal
+            // is deliberately narrow — the inspector is a sidecar to the data, not a peer
+            // of it — with room to drag wider when a value needs it.
+            .inspectorColumnWidth(min: 220, ideal: 260, max: 420)
     }
 
     var body: some View {
         NavigationSplitView {
             sidebarColumn
-        } content: {
-            contentColumn
         } detail: {
+            contentColumn
+        }
+        .inspector(isPresented: $showInspector) {
             inspectorColumn
         }
         .navigationTitle("")
+#if os(macOS)
         .toolbar { toolbarContent }
+#endif
         .fileImporter(
             isPresented: $viewModel.showFileImporter,
             allowedContentTypes: [UTType(filenameExtension: "tdms") ?? .data],
@@ -79,6 +98,58 @@ struct TDMSMainView: View {
 
     }
 
+#if os(iOS)
+    /// Compact iPad toolbar. The macOS `toolbarContent` packs the file-info block and a
+    /// wide filter field into the unified title bar; neither fits an iPad column nav bar,
+    /// so here the essentials are split into leading/centered/trailing slots and the
+    /// filter is handled by `.searchable` instead.
+    @ToolbarContentBuilder
+    private var iOSToolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                viewModel.showFileImporter = true
+            } label: {
+                Label("Open", systemImage: "folder")
+            }
+        }
+
+        if viewModel.tdmsFile != nil {
+            ToolbarItem(placement: .principal) {
+                Picker("View", selection: $viewModel.viewMode) {
+                    Text("Table").tag(TDMSViewMode.table)
+                    Text("Graph").tag(TDMSViewMode.graph)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 200)
+            }
+
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    viewModel.makeExportDocument()
+                    viewModel.isExporterPresented = true
+                } label: {
+                    Label("Export CSV", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
+
+        ToolbarItem(placement: .topBarTrailing) {
+            inspectorToggle
+        }
+    }
+#endif
+
+    /// Shows/hides the metadata inspector pop-out. Shared by both platforms.
+    private var inspectorToggle: some View {
+        Button {
+            showInspector.toggle()
+        } label: {
+            Label("Inspector", systemImage: "sidebar.trailing")
+        }
+        .help("Show or hide the metadata inspector")
+    }
+
+#if os(macOS)
     // Extract toolbar to help type-checker
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
@@ -127,6 +198,9 @@ struct TDMSMainView: View {
                 .keyboardShortcut("e", modifiers: [.command, .shift])
 
             }
+
+            inspectorToggle
+                .keyboardShortcut("i", modifiers: [.command, .option])
         }
 
         ToolbarItem(placement: .primaryAction) {
@@ -139,6 +213,7 @@ struct TDMSMainView: View {
             }
         }
     }
+#endif
 }
 
 
