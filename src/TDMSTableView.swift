@@ -28,7 +28,7 @@ struct TDMSTableView: View {
         // sidebar past its minimum.
         ScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: 0) {
-                TDMSTableHeader(channels: channels)
+                TDMSTableHeader(channels: channels, groupNames: groupNames(for: channels))
                     .glassEffect(in: Rectangle())
                 Divider()
 
@@ -56,6 +56,16 @@ struct TDMSTableView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// Group name for each column. Channels in different groups often share a name
+    /// (VBatt under DUT1 and DUT2), so the header has to say which group each is from.
+    private func groupNames(for channels: [TDMSChannel]) -> [UUID: String] {
+        var names: [UUID: String] = [:]
+        for channel in channels {
+            names[channel.id] = viewModel.groupName(forChannelID: channel.id)
+        }
+        return names
     }
 
     /// Identifies the *shape* of the table — how many rows, and which columns.
@@ -91,6 +101,7 @@ struct TDMSTableView: View {
 
 struct TDMSTableHeader: View {
     let channels: [TDMSChannel]
+    var groupNames: [UUID: String] = [:]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -101,6 +112,14 @@ struct TDMSTableHeader: View {
 
             ForEach(channels) { channel in
                 VStack(alignment: .leading, spacing: 2) {
+                    // Group above the channel name, styled like the unit line so the
+                    // channel name stays the prominent label. A blank placeholder keeps
+                    // every header the same height, as with the unit below.
+                    Text(groupNames[channel.id] ?? " ")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     Text(channel.name)
                         .font(.caption)
                         .lineLimit(1)

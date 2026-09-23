@@ -15,7 +15,16 @@ struct TDMSDetailView: View {
             // bottom edge instead of sliding up under a half-drawn table.
             Group {
                 if viewModel.tdmsFile == nil && !viewModel.isOpeningFile {
-                    ContentUnavailableView("No File Loaded", systemImage: "doc.text", description: Text("Select a TDMS file to begin."))
+                    ContentUnavailableView {
+                        Label("No File Loaded", systemImage: "doc.text")
+                    } description: {
+                        Text("Select a TDMS file to begin.")
+                    } actions: {
+                        Button("Open File…") {
+                            viewModel.showFileImporter = true
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
                 } else if viewModel.selectedChannelIDs.isEmpty && !viewModel.isOpeningFile {
                     ContentUnavailableView("No Channels Selected", systemImage: "waveform", description: Text("Select one or more channels to view data."))
                 } else if viewModel.filteredSelectedChannels.isEmpty && !viewModel.isOpeningFile {
@@ -112,89 +121,30 @@ struct TDMSReadWindowBar: View {
             .controlSize(.small)
 
             // ── Numbers and size ─────────────────────────────────────────
-            HStack(spacing: 10) {
-                Text("Start")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                TextField("0", text: $startText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 100)
-#if os(macOS)
-                    .multilineTextAlignment(.trailing)
-#endif
-                    .focused($focusedField, equals: .start)
-                    .onSubmit { commitWindow() }
-
-                Text("Points")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                TextField("100000", text: $countText)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 90)
-#if os(macOS)
-                    .multilineTextAlignment(.trailing)
-#endif
-                    .focused($focusedField, equals: .points)
-                    .onSubmit { commitWindow() }
-
-                // One click from 100,000 points to 1,000 — the point of the menu.
-                Menu {
-                    ForEach(Self.sizePresets, id: \.self) { preset in
-                        Button(preset.formatted()) { viewModel.setPointCount(preset) }
-                    }
-                    Divider()
-                    Button("All samples") { viewModel.setPointCount(max(1, maxSamples)) }
-                        .disabled(!hasData)
-                } label: {
-                    Image(systemName: "chevron.up.chevron.down")
+            // A narrow content column (e.g. iPad portrait with both the sidebar and the
+            // inspector open) cannot hold every control on one line — without this the
+            // labels wrap and the Apply button stacks its letters vertically. ViewThatFits
+            // keeps the single row where it fits and drops to two rows where it does not.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    windowFields
+                    applyButton
+                    chunkNavigation
+                    Spacer(minLength: 8)
+                    windowSummaryText
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Common window sizes")
 
-                // Typed edits also apply on Return and on focus loss, but the button is
-                // always here so there is a visible, obvious way to commit one.
-                Button("Apply") { commitWindow() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .keyboardShortcut(.return, modifiers: [.command])
-
-                // ── Prev / Next chunk navigation ─────────────────────────
-                HStack(spacing: 0) {
-                    Button {
-                        viewModel.navigateBack()
-                    } label: {
-                        Image(systemName: "chevron.left")
+                VStack(spacing: 6) {
+                    HStack(spacing: 10) {
+                        windowFields
+                        Spacer(minLength: 0)
                     }
-                    .help("Previous chunk (⌘[)")
-                    .disabled(!viewModel.canNavigateBack || viewModel.isLoading)
-                    .keyboardShortcut("[", modifiers: .command)
-
-                    Button {
-                        viewModel.navigateForward()
-                    } label: {
-                        Image(systemName: "chevron.right")
+                    HStack(spacing: 10) {
+                        applyButton
+                        chunkNavigation
+                        Spacer(minLength: 8)
+                        windowSummaryText
                     }
-                    .help("Next chunk (⌘])")
-                    .disabled(!viewModel.canNavigateForward || viewModel.isLoading)
-                    .keyboardShortcut("]", modifiers: .command)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Spacer()
-
-                if hasData {
-                    Text(windowSummary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .monospacedDigit()
-                        .help(totalIsEstimated
-                              ? "The total is still an estimate while the file finishes indexing."
-                              : "Samples covered by the current read window")
                 }
             }
         }
@@ -213,6 +163,110 @@ struct TDMSReadWindowBar: View {
         // silently discard it.
         .onChange(of: focusedField) { previous, current in
             if previous != nil, current != previous { commitWindow() }
+        }
+    }
+
+    /// Start / Points fields and the size-preset menu, grouped so the responsive layout
+    /// can move them as a unit.
+    private var windowFields: some View {
+        HStack(spacing: 10) {
+            Text("Start")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+
+            TextField("0", text: $startText)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 100)
+#if os(macOS)
+                .multilineTextAlignment(.trailing)
+#endif
+                .focused($focusedField, equals: .start)
+                .onSubmit { commitWindow() }
+
+            Text("Points")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+
+            TextField("100000", text: $countText)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 90)
+#if os(macOS)
+                .multilineTextAlignment(.trailing)
+#endif
+                .focused($focusedField, equals: .points)
+                .onSubmit { commitWindow() }
+
+            // One click from 100,000 points to 1,000 — the point of the menu.
+            Menu {
+                ForEach(Self.sizePresets, id: \.self) { preset in
+                    Button(preset.formatted()) { viewModel.setPointCount(preset) }
+                }
+                Divider()
+                Button("All samples") { viewModel.setPointCount(max(1, maxSamples)) }
+                    .disabled(!hasData)
+            } label: {
+                Image(systemName: "chevron.up.chevron.down")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Common window sizes")
+        }
+    }
+
+    /// Typed edits also apply on Return and on focus loss, but the button is always here
+    /// so there is a visible, obvious way to commit one.
+    private var applyButton: some View {
+        Button("Apply") { commitWindow() }
+            // Clear Liquid Glass on both platforms. .glassProminent fills the capsule with
+            // solid tint and reads as an ordinary blue button; here only the label carries
+            // the accent colour, so Apply still stands out as the primary action while the
+            // capsule stays visibly glass.
+            .buttonStyle(.glass)
+            .tint(.accentColor)
+            .controlSize(.small)
+            .fixedSize()
+            .keyboardShortcut(.return, modifiers: [.command])
+    }
+
+    /// Prev / Next chunk navigation.
+    private var chunkNavigation: some View {
+        HStack(spacing: 0) {
+            Button {
+                viewModel.navigateBack()
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .help("Previous chunk (⌘[)")
+            .disabled(!viewModel.canNavigateBack || viewModel.isLoading)
+            .keyboardShortcut("[", modifiers: .command)
+
+            Button {
+                viewModel.navigateForward()
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .help("Next chunk (⌘])")
+            .disabled(!viewModel.canNavigateForward || viewModel.isLoading)
+            .keyboardShortcut("]", modifiers: .command)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private var windowSummaryText: some View {
+        if hasData {
+            Text(windowSummary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .monospacedDigit()
+                .help(totalIsEstimated
+                      ? "The total is still an estimate while the file finishes indexing."
+                      : "Samples covered by the current read window")
         }
     }
 

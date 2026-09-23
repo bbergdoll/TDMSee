@@ -37,9 +37,30 @@ struct TDMSidebarView: View {
 
     /// Pinned above the channel list: the section title and the bulk selection buttons.
     private var channelsHeader: some View {
+#if os(iOS)
+        // iPad: a proper section title and touch-sized Liquid Glass buttons. The macOS
+        // header stays compact because the sidebar there is dense and pointer-driven.
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Channels")
+                .font(.title2.bold())
+
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button("Select All") { viewModel.selectAllChannels() }
+                    Button("Deselect All") { viewModel.deselectAllChannels() }
+                }
+                .buttonStyle(.glass)
+                .controlSize(.regular)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+#else
         VStack(alignment: .leading, spacing: 4) {
             Text("Channels")
-                .font(.caption)
+                .font(.headline)
                 .foregroundStyle(.secondary)
 
             HStack {
@@ -52,6 +73,7 @@ struct TDMSidebarView: View {
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 8)
+#endif
     }
 
     /// Pinned below the channel list. As a trailing section it sat past 198 rows of
