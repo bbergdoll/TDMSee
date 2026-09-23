@@ -8,6 +8,9 @@ struct TDMSMainView: View {
     /// column, so it can be dismissed to give the table/graph the full width and
     /// re-summoned from the toolbar. Persisted so the choice survives relaunch.
     @AppStorage("inspectorPresented") private var showInspector = true
+    /// Keeps the Channels sidebar on screen. On iPad it is forced open so the channel
+    /// list is always available rather than collapsing to an overlay.
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     // Break out columns to reduce type-checker work
     // These minimums are what the split view will not go below, so together they set the
@@ -44,7 +47,7 @@ struct TDMSMainView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             sidebarColumn
         } detail: {
             contentColumn
@@ -55,6 +58,13 @@ struct TDMSMainView: View {
         .navigationTitle("")
 #if os(macOS)
         .toolbar { toolbarContent }
+#endif
+#if os(iOS)
+        // Channels stay visible; the metadata inspector follows the iPad's orientation —
+        // hidden in portrait to give the table/graph full width, shown in landscape where
+        // there is room for both. The probe lives in a background layer so measuring the
+        // window does not affect the split view's own layout.
+        .background { orientationProbe }
 #endif
         .fileImporter(
             isPresented: $viewModel.showFileImporter,
@@ -99,6 +109,27 @@ struct TDMSMainView: View {
     }
 
 #if os(iOS)
+    /// Measures the window's aspect ratio (in a background layer, so it does not disturb
+    /// the split view) and applies the orientation-based default layout.
+    private var orientationProbe: some View {
+        GeometryReader { geo in
+            Color.clear
+                .onAppear {
+                    applyOrientationLayout(isLandscape: geo.size.width > geo.size.height)
+                }
+                .onChange(of: geo.size.width > geo.size.height) { _, isLandscape in
+                    applyOrientationLayout(isLandscape: isLandscape)
+                }
+        }
+    }
+
+    /// iPad default layout: Channels always shown; metadata inspector shown only in
+    /// landscape. A manual toggle still overrides until the next rotation.
+    private func applyOrientationLayout(isLandscape: Bool) {
+        columnVisibility = .all
+        showInspector = isLandscape
+    }
+
     /// Compact iPad toolbar. The macOS `toolbarContent` packs the file-info block and a
     /// wide filter field into the unified title bar; neither fits an iPad column nav bar,
     /// so here the essentials are split into leading/centered/trailing slots and the
@@ -161,6 +192,16 @@ struct TDMSMainView: View {
             }
             .keyboardShortcut("o", modifiers: [.command])
 
+            if viewModel.tdmsFile != nil {
+                Button {
+                    viewModel.makeExportDocument()
+                    viewModel.isExporterPresented = true
+                } label: {
+                    Label("Export CSV", systemImage: "square.and.arrow.up")
+                }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+            }
+
             if let file = viewModel.tdmsFile {
                 TDMSFileInfoView(
                     file: file,
@@ -188,15 +229,6 @@ struct TDMSMainView: View {
                     Text("Graph").tag(TDMSViewMode.graph)
                 }
                 .pickerStyle(.segmented)
-
-                Button {
-                    viewModel.makeExportDocument()
-                    viewModel.isExporterPresented = true
-                } label: {
-                    Label("Export CSV", systemImage: "square.and.arrow.up")
-                }
-                .keyboardShortcut("e", modifiers: [.command, .shift])
-
             }
 
             inspectorToggle

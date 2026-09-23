@@ -78,7 +78,6 @@ struct TDMSInspectorView: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationTitle("Inspector")
     }
 }
 

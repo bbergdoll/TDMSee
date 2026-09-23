@@ -10,8 +10,41 @@ import SwiftUI
 import AppKit
 #endif
 
+#if os(macOS)
+/// Removes the auto-generated "Edit" menu. TDMSee never edits a document, so Undo/Redo,
+/// Cut/Copy/Paste and Select All only add clutter. Emptying SwiftUI's command groups
+/// leaves a stub Edit menu behind (macOS injects Emoji & Symbols / Dictation), so the
+/// whole menu is dropped from the menu bar here instead. Text fields keep their standard
+/// editing shortcuts, which the field editor handles independently of this menu.
+final class TDMSAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        removeEditMenu()
+        // SwiftUI assembles the menu bar after launch and rebuilds it whenever a command's
+        // state changes, each time re-adding its default Edit menu. Re-running the removal
+        // on every app-update pass keeps it gone; once removed the scan finds nothing and
+        // returns immediately, so the repeated check is cheap.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(removeEditMenu),
+            name: NSApplication.didUpdateNotification,
+            object: nil
+        )
+    }
+
+    @objc private func removeEditMenu() {
+        guard let mainMenu = NSApp.mainMenu else { return }
+        if let editItem = mainMenu.items.first(where: { $0.title == "Edit" || $0.submenu?.title == "Edit" }) {
+            mainMenu.removeItem(editItem)
+        }
+    }
+}
+#endif
+
 @main
 struct TDMSeeApp: App {
+#if os(macOS)
+    @NSApplicationDelegateAdaptor(TDMSAppDelegate.self) private var appDelegate
+#endif
     @StateObject private var viewModel = TDMSViewModel(reader: TDMSReaderFactory.make())
     // Shared chart settings are persisted so menu commands and chart views stay in sync.
     @AppStorage(TDMSChartSettings.cursorEnabledKey) private var chartCursorEnabled = false
