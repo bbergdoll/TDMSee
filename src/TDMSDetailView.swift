@@ -219,7 +219,12 @@ struct TDMSReadWindowBar: View {
     /// so there is a visible, obvious way to commit one.
     private var applyButton: some View {
         Button("Apply") { commitWindow() }
-            .buttonStyle(.borderedProminent)
+            // Clear Liquid Glass on both platforms. .glassProminent fills the capsule with
+            // solid tint and reads as an ordinary blue button; here only the label carries
+            // the accent colour, so Apply still stands out as the primary action while the
+            // capsule stays visibly glass.
+            .buttonStyle(.glass)
+            .tint(.accentColor)
             .controlSize(.small)
             .fixedSize()
             .keyboardShortcut(.return, modifiers: [.command])
