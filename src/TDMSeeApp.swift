@@ -50,6 +50,7 @@ struct TDMSeeApp: App {
     @AppStorage(TDMSChartSettings.cursorEnabledKey) private var chartCursorEnabled = false
     @AppStorage(TDMSChartSettings.zoomModeKey)     private var chartZoomModeRawValue  = TDMSChartZoomMode.xAndY.rawValue
     @AppStorage(TDMSChartSettings.chartStyleKey)   private var chartStyleRawValue     = TDMSChartStyle.line.rawValue
+    @AppStorage(TDMSChartSettings.chartToolKey)    private var chartToolRawValue      = TDMSChartTool.zoom.rawValue
 
     var body: some Scene {
         WindowGroup {
@@ -99,6 +100,15 @@ struct TDMSeeApp: App {
             }
 
             CommandGroup(after: .toolbar) {
+                Picker("Chart Tool", selection: $chartToolRawValue) {
+                    ForEach(TDMSChartTool.allCases, id: \.rawValue) { tool in
+                        Text("\(tool.label) Tool").tag(tool.rawValue)
+                    }
+                }
+                .disabled(viewModel.viewMode != .graph)
+
+                Divider()
+
                 // These post notifications to whichever chart is currently visible.
                 Button("Zoom In") {
                     NotificationCenter.default.post(name: .tdmsChartZoomIn, object: nil)
@@ -130,7 +140,7 @@ struct TDMSeeApp: App {
                 }
                 .disabled(viewModel.viewMode != .graph)
 
-                Picker("Zoom Mode", selection: $chartZoomModeRawValue) {
+                Picker("Zoom Axes", selection: $chartZoomModeRawValue) {
                     Text("X-Axis Only").tag(TDMSChartZoomMode.xAxisOnly.rawValue)
                     Text("X and Y").tag(TDMSChartZoomMode.xAndY.rawValue)
                 }

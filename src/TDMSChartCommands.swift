@@ -5,6 +5,8 @@ enum TDMSChartSettings {
     static let cursorEnabledKey = "tdms.chart.cursorEnabled"
     static let zoomModeKey     = "tdms.chart.zoomMode"
     static let chartStyleKey   = "tdms.chart.style"
+    static let chartToolKey     = "tdms.chart.tool"
+    static let zoomDirectionKey = "tdms.chart.zoomDirection"
 }
 
 extension Notification.Name {

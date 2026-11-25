@@ -92,6 +92,48 @@ enum TDMSChartZoomMode: String, CaseIterable, Sendable {
     }
 }
 
+/// What pressing and dragging on the plot does.
+enum TDMSChartTool: String, CaseIterable, Sendable {
+    /// Drag a rectangle to zoom into it; click or scroll to zoom in steps.
+    case zoom
+    /// Drag to move the view; scroll to move along the x-axis.
+    case pan
+
+    var label: String {
+        switch self {
+        case .zoom: return "Zoom"
+        case .pan:  return "Pan"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .zoom: return "plus.magnifyingglass"
+        case .pan:  return "arrow.up.and.down.and.arrow.left.and.right"
+        }
+    }
+}
+
+/// Which way a click zooms with the Zoom tool.
+enum TDMSZoomDirection: String, CaseIterable, Sendable {
+    case zoomIn
+    case zoomOut
+
+    var label: String {
+        switch self {
+        case .zoomIn:  return "Zoom In"
+        case .zoomOut: return "Zoom Out"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .zoomIn:  return "plus.magnifyingglass"
+        case .zoomOut: return "minus.magnifyingglass"
+        }
+    }
+}
+
 enum TDMSChartStyle: String, CaseIterable, Sendable {
     case line
     case points
