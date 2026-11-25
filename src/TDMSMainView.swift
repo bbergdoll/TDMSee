@@ -11,6 +11,10 @@ struct TDMSMainView: View {
     /// Keeps the Channels sidebar on screen. On iPad it is forced open so the channel
     /// list is always available rather than collapsing to an overlay.
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+#if os(iOS)
+    /// Last measured window shape, so a file open can re-apply the orientation layout.
+    @State private var isLandscape = false
+#endif
 
     // Break out columns to reduce type-checker work
     // These minimums are what the split view will not go below, so together they set the
@@ -65,6 +69,13 @@ struct TDMSMainView: View {
         // there is room for both. The probe lives in a background layer so measuring the
         // window does not affect the split view's own layout.
         .background { orientationProbe }
+        // A freshly opened file starts from the default layout. Without this, whatever
+        // the panes were doing beforehand carries over, and in portrait a new user could
+        // be left looking at the metadata inspector with the channel list hidden, with
+        // no hint that channels are where to start.
+        .onChange(of: viewModel.tdmsFile?.url) { _, url in
+            if url != nil { applyOrientationLayout() }
+        }
 #endif
         .fileImporter(
             isPresented: $viewModel.showFileImporter,
@@ -115,17 +126,19 @@ struct TDMSMainView: View {
         GeometryReader { geo in
             Color.clear
                 .onAppear {
-                    applyOrientationLayout(isLandscape: geo.size.width > geo.size.height)
+                    isLandscape = geo.size.width > geo.size.height
+                    applyOrientationLayout()
                 }
-                .onChange(of: geo.size.width > geo.size.height) { _, isLandscape in
-                    applyOrientationLayout(isLandscape: isLandscape)
+                .onChange(of: geo.size.width > geo.size.height) { _, landscape in
+                    isLandscape = landscape
+                    applyOrientationLayout()
                 }
         }
     }
 
     /// iPad default layout: Channels always shown; metadata inspector shown only in
-    /// landscape. A manual toggle still overrides until the next rotation.
-    private func applyOrientationLayout(isLandscape: Bool) {
+    /// landscape. A manual toggle still overrides until the next rotation or file open.
+    private func applyOrientationLayout() {
         columnVisibility = .all
         showInspector = isLandscape
     }
