@@ -163,6 +163,20 @@ final class TDMSViewModel: ObservableObject {
         }
     }
 
+    /// The demo file bundled with the app (src/SampleData, made by
+    /// scripts/make_sample_tdms.py), so anyone without a TDMS file of their own,
+    /// App Review included, can try the app.
+    static let sampleFileURL = Bundle.main.url(forResource: "TDMSee Sample", withExtension: "tdms")
+
+    /// Opens the bundled sample file.
+    func openSampleFile() {
+        guard let url = Self.sampleFileURL else {
+            error = .ioFailure("The sample file is missing from this copy of TDMSee.")
+            return
+        }
+        openFile(url: url)
+    }
+
     /// Opens a file from the Open Recent menu.
     ///
     /// A remembered file can have moved or been deleted since; rather than failing with
@@ -194,6 +208,9 @@ final class TDMSViewModel: ObservableObject {
 
     /// Records a successfully opened file at the top of the recent list.
     private func rememberRecent(url: URL) {
+        // The app bundle moves on every update, so a bookmark to the sample would go
+        // stale; it is always one tap away on the empty screen anyway.
+        guard url != Self.sampleFileURL else { return }
         guard let entry = TDMSRecentFilesStore.makeEntry(for: url) else { return }
         recentFiles = TDMSRecentFilesStore.adding(entry, to: recentFiles)
         TDMSRecentFilesStore.save(recentFiles)

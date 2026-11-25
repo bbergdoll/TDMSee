@@ -24,6 +24,9 @@ struct TDMSDetailView: View {
                             viewModel.showFileImporter = true
                         }
                         .buttonStyle(.borderedProminent)
+                        Button("Open Sample File") {
+                            viewModel.openSampleFile()
+                        }
                     }
                 } else if viewModel.selectedChannelIDs.isEmpty && !viewModel.isOpeningFile {
                     ContentUnavailableView("No Channels Selected", systemImage: "waveform", description: Text("Select one or more channels to view data."))

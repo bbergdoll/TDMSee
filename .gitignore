@@ -38,3 +38,5 @@ Config/Local.xcconfig
 # TDMS data files — sample and test logs run to gigabytes
 *.tdms
 *.tdms_index
+# ...except the small sample bundled into the app (scripts/make_sample_tdms.py).
+!src/SampleData/*.tdms
