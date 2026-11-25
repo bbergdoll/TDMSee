@@ -82,8 +82,21 @@ struct TDMSUnitChart: View {
     /// Nil when the pointer is elsewhere, which is how scrolling outside the chart is
     /// left alone.
     @State private var hover: PlotHover?
+    /// Zooms and pans go on the window's undo stack, so Edit › Undo (⌘Z) steps back
+    /// through them and Redo forward again.
+    @Environment(\.undoManager) private var undoManager
+    /// Owns this chart's undo actions, so they can be dropped together when the
+    /// plotted channels change or the graph goes away.
+    @State private var undoTarget = ViewportUndoTarget()
+    /// When the last scroll recorded an undo step; a run of scroll events close
+    /// together is one step.
+    @State private var lastScrollUndo = Date.distantPast
+    /// Whether the newest undo step is one of this chart's, for the header button.
+    @State private var canUndoViewChange = false
+    @State private var canRedoViewChange = false
 #if os(macOS)
     @State private var scrollEventMonitor: Any?
+    @State private var scrollHandler = ScrollHandlerBox()
 #endif
 
     /// Share of the data's y-range left clear above and below it in the default view.
@@ -100,8 +113,21 @@ struct TDMSUnitChart: View {
     private static let linePan = 0.05
     /// A press that moves less than this (in points) is a click, not a drag.
     private static let clickSlop: CGFloat = 4
+    /// Scroll events further apart than this start a new undo step.
+    private static let scrollUndoGap: TimeInterval = 0.5
+    private static let zoomActionName = "Zoom"
+    private static let panActionName = "Pan"
 
-    struct Viewport {
+    final class ViewportUndoTarget {}
+
+#if os(macOS)
+    /// Holds the scroll handler from the most recent render, for the event monitor.
+    final class ScrollHandlerBox {
+        var handle: ((NSEvent) -> NSEvent?)?
+    }
+#endif
+
+    struct Viewport: Equatable {
         let scrollX: Double
         let visibleXLength: Double?
         let visibleYDomain: ClosedRange<Double>?
@@ -420,8 +446,13 @@ struct TDMSUnitChart: View {
     }
 
     /// Zooms in or out around the centre of the plot, for the menu commands.
-    private func zoomIn() { zoom(by: Self.clickZoom, at: CGPoint(x: 0.5, y: 0.5)) }
-    private func zoomOut() { zoom(by: 1 / Self.clickZoom, at: CGPoint(x: 0.5, y: 0.5)) }
+    private func zoomIn() {
+        recordingUndo { zoom(by: Self.clickZoom, at: CGPoint(x: 0.5, y: 0.5)) }
+    }
+
+    private func zoomOut() {
+        recordingUndo { zoom(by: 1 / Self.clickZoom, at: CGPoint(x: 0.5, y: 0.5)) }
+    }
 
     private var currentViewport: Viewport {
         Viewport(scrollX: scrollX, visibleXLength: visibleXLength, visibleYDomain: visibleYDomain)
@@ -474,6 +505,64 @@ struct TDMSUnitChart: View {
         panStartLocation = nil
         gestureStart = nil
         pinchStart = nil
+    }
+
+    /// Records `before` as an undo step named `name`, unless nothing changed. Undoing
+    /// it registers the reverse, which is what Redo performs.
+    private func registerUndo(restoring before: Viewport, name: String) {
+        guard let undoManager, before != currentViewport else { return }
+        undoManager.registerUndo(withTarget: undoTarget) { _ in
+            let after = currentViewport
+            restore(before)
+            clampToData()
+            registerUndo(restoring: after, name: name)
+        }
+        undoManager.setActionName(name)
+        refreshUndoState()
+    }
+
+    /// Runs `change` on the viewport and records it as one undo step.
+    private func recordingUndo(_ name: String = zoomActionName, _ change: () -> Void) {
+        let before = currentViewport
+        change()
+        registerUndo(restoring: before, name: name)
+    }
+
+    /// Like `recordingUndo`, but a burst of scroll events makes a single step.
+    private func recordingScrollUndo(_ name: String, _ change: () -> Void) {
+        let now = Date()
+        let startsStep = now.timeIntervalSince(lastScrollUndo) > Self.scrollUndoGap
+            || undoManager?.undoActionName != name
+        lastScrollUndo = now
+        if startsStep {
+            recordingUndo(name, change)
+        } else {
+            change()
+        }
+    }
+
+    /// Forgets this chart's undo steps: they describe a view that no longer exists.
+    private func clearUndo() {
+        undoManager?.removeAllActions(withTarget: undoTarget)
+        lastScrollUndo = .distantPast
+        refreshUndoState()
+    }
+
+    private func refreshUndoState() {
+        let names = [Self.zoomActionName, Self.panActionName]
+        canUndoViewChange = undoManager.map { $0.canUndo && names.contains($0.undoActionName) } ?? false
+        canRedoViewChange = undoManager.map { $0.canRedo && names.contains($0.redoActionName) } ?? false
+    }
+
+    /// Keeps a restored viewport inside the data, which may have been re-read since.
+    private func clampToData() {
+        if let domain {
+            if let length = visibleXLength { visibleXLength = Swift.min(length, domain.length) }
+            clampScrollX(to: domain)
+        }
+        if let yDomain, visibleYDomain != nil {
+            clampYDomain(to: yDomain)
+        }
     }
 
     /// Resets x/y viewport to full extents for current series.
@@ -601,8 +690,16 @@ struct TDMSUnitChart: View {
                         Label(cursorModeEnabled ? "Cursor On" : "Cursor Off",
                               systemImage: cursorModeEnabled ? "cursorarrow.motionlines" : "cursorarrow")
                     }
+                    Button {
+                        undoManager?.undo()
+                    } label: {
+                        Image(systemName: "arrow.uturn.backward")
+                    }
+                    .disabled(!canUndoViewChange)
+                    .help("Undo the last zoom or pan (⌘Z)")
+                    .accessibilityLabel("Undo Zoom")
                     Button("Reset") {
-                        resetZoom(domain: domain)
+                        recordingUndo { resetZoom(domain: domain) }
                     }
                 }
                 .buttonStyle(.borderless)
@@ -621,6 +718,9 @@ struct TDMSUnitChart: View {
         )
 
         let chartStyle = TDMSChartStyle(rawValue: chartStyleRawValue) ?? .line
+#if os(macOS)
+        scrollHandler.handle = { handleScroll($0) }
+#endif
 
         let baseChart = Chart {
             ForEach(chartPoints) { point in
@@ -679,6 +779,7 @@ struct TDMSUnitChart: View {
         }
         .onDisappear {
             hover = nil
+            clearUndo()
 #if os(macOS)
             removeScrollMonitor()
 #endif
@@ -720,6 +821,9 @@ struct TDMSUnitChart: View {
                             }
                             .onEnded { value in
                                 if panStartLocation != nil {
+                                    if let start = gestureStart {
+                                        registerUndo(restoring: start, name: Self.panActionName)
+                                    }
                                     panStartLocation = nil
                                     gestureStart = nil
                                     return
@@ -731,7 +835,9 @@ struct TDMSUnitChart: View {
                                 let isClick = abs(value.location.x - start.x) < Self.clickSlop
                                     && abs(value.location.y - start.y) < Self.clickSlop
                                 guard isClick else {
-                                    zoomToSelection(from: start, to: value.location, proxy: proxy, geometry: geometry)
+                                    recordingUndo {
+                                        zoomToSelection(from: start, to: value.location, proxy: proxy, geometry: geometry)
+                                    }
                                     return
                                 }
                                 // A click zooms around the clicked point; Option inverts
@@ -739,10 +845,15 @@ struct TDMSUnitChart: View {
                                 guard let plotFrame = proxy.plotFrame else { return }
                                 var zoomsIn = TDMSZoomDirection(rawValue: zoomDirectionRawValue) != .zoomOut
 #if os(macOS)
-                                if NSEvent.modifierFlags.contains(.option) { zoomsIn.toggle() }
+                                // The event being handled carries the modifiers held for
+                                // this click; NSEvent.modifierFlags only sees the keyboard now.
+                                let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+                                if flags.contains(.option) { zoomsIn.toggle() }
 #endif
-                                zoom(by: zoomsIn ? Self.clickZoom : 1 / Self.clickZoom,
-                                     at: plotFraction(of: start, in: geometry[plotFrame]))
+                                recordingUndo {
+                                    zoom(by: zoomsIn ? Self.clickZoom : 1 / Self.clickZoom,
+                                         at: plotFraction(of: start, in: geometry[plotFrame]))
+                                }
                             }
                     )
                     .simultaneousGesture(
@@ -764,6 +875,9 @@ struct TDMSUnitChart: View {
                                      at: plotFraction(of: anchor, in: geometry[plotFrame]))
                             }
                             .onEnded { _ in
+                                if let start = pinchStart {
+                                    registerUndo(restoring: start, name: Self.zoomActionName)
+                                }
                                 pinchStart = nil
                             }
                     )
@@ -797,12 +911,29 @@ struct TDMSUnitChart: View {
         .onReceive(NotificationCenter.default.publisher(for: .tdmsChartZoomOut)) { _ in
             zoomOut()
         }
+        // Only when the newest step is a zoom or pan: the same undo stack can hold edits
+        // to the read-window fields, which this command must not reach.
+        .onReceive(NotificationCenter.default.publisher(for: .tdmsChartUndoZoom)) { _ in
+            if canUndoViewChange { undoManager?.undo() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .tdmsChartRedoZoom)) { _ in
+            if canRedoViewChange { undoManager?.redo() }
+        }
         .onChange(of: chartToolRawValue) {
             cancelDrags()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidCloseUndoGroup)) { _ in
+            refreshUndoState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange)) { _ in
+            refreshUndoState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange)) { _ in
+            refreshUndoState()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .tdmsChartResetZoom)) { _ in
             guard let domain else { return }
-            resetZoom(domain: domain)
+            recordingUndo { resetZoom(domain: domain) }
         }
         .onChange(of: cursorModeEnabled) {
             if !cursorModeEnabled {
@@ -819,7 +950,14 @@ struct TDMSUnitChart: View {
     /// but over the plot is passed on untouched.
     private func installScrollMonitorIfNeeded() {
         guard scrollEventMonitor == nil else { return }
-        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+        // The monitor outlives this copy of the view, so it calls whichever handler the
+        // latest render left in the box rather than capturing this one's settings.
+        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [scrollHandler] event in
+            scrollHandler.handle?(event) ?? event
+        }
+    }
+
+    private func handleScroll(_ event: NSEvent) -> NSEvent? {
             guard let hover, domain != nil else { return event }
             // Wheels report lines; trackpads report precise point deltas.
             let precise = event.hasPreciseScrollingDeltas
@@ -829,7 +967,9 @@ struct TDMSUnitChart: View {
             if chartTool == .zoom || event.modifierFlags.contains(.command) {
                 guard dy != 0 else { return nil }
                 let factor = precise ? exp(dy * Self.pixelZoom) : pow(Self.lineZoom, dy)
-                zoom(by: factor, at: hover.fraction)
+                recordingScrollUndo(Self.zoomActionName) {
+                    zoom(by: factor, at: hover.fraction)
+                }
             } else {
                 // Pan tool: whichever way the wheel or fingers move, the view moves
                 // along x.
@@ -838,10 +978,11 @@ struct TDMSUnitChart: View {
                 let fraction = precise
                     ? -d / Swift.max(Double(hover.plotSize.width), 1)
                     : -d * Self.linePan
-                scrollXBy(fraction: fraction)
+                recordingScrollUndo(Self.panActionName) {
+                    scrollXBy(fraction: fraction)
+                }
             }
             return nil
-        }
     }
 
     /// Removes the macOS scroll monitor when chart disappears.
@@ -942,6 +1083,7 @@ struct TDMSUnitChart: View {
 
     /// Resets chart viewport when selected series identity changes.
     private func resetDomainsForCurrentSeries() {
+        clearUndo()
         guard let xDomain = domain else {
             visibleXLength = nil
             visibleYDomain = nil

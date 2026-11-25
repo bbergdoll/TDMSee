@@ -128,6 +128,20 @@ struct TDMSeeApp: App {
                 .keyboardShortcut("0", modifiers: [.command])
                 .disabled(viewModel.viewMode != .graph)
 
+                // There is no Edit menu (see TDMSAppDelegate), so undoing zooms and pans
+                // lives here.
+                Button("Undo Zoom") {
+                    NotificationCenter.default.post(name: .tdmsChartUndoZoom, object: nil)
+                }
+                .keyboardShortcut("z", modifiers: [.command])
+                .disabled(viewModel.viewMode != .graph)
+
+                Button("Redo Zoom") {
+                    NotificationCenter.default.post(name: .tdmsChartRedoZoom, object: nil)
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(viewModel.viewMode != .graph)
+
                 Divider()
 
                 Toggle("Cursor", isOn: $chartCursorEnabled)
