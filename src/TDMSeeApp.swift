@@ -55,6 +55,18 @@ struct TDMSeeApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(viewModel: viewModel)
+                // A .tdms file opened from Files (iPad) or Finder (Mac) arrives here.
+                // The Info.plist lists TDMSee as a viewer of the type and opens
+                // documents in place, so this is the original file, not a copy.
+                .onOpenURL { url in
+                    guard url.isFileURL else { return }
+                    viewModel.openFile(url: url)
+                }
+#if os(macOS)
+                // Every window shares one view model, so an opened file belongs in the
+                // existing window rather than a new one SwiftUI would otherwise create.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+#endif
 #if os(macOS)
                 // A channel table wants vertical room; the previous default opened short
                 // enough that only a handful of samples were visible at a time.

@@ -79,7 +79,7 @@ struct TDMSMainView: View {
 #endif
         .fileImporter(
             isPresented: $viewModel.showFileImporter,
-            allowedContentTypes: [UTType(filenameExtension: "tdms") ?? .data],
+            allowedContentTypes: [.tdms],
             allowsMultipleSelection: false
         ) { result in
             switch result {
