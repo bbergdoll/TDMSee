@@ -23,5 +23,52 @@
 	     App Store Connect can release each build without asking the question again. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- The .tdms file type. Neither OS declares one, so without this a .tdms file is
+	     an anonymous "dyn." type: the file picker cannot filter to it and the system
+	     does not know TDMSee opens it. Imported rather than exported because the format
+	     belongs to National Instruments; if NI software on the same device exports its
+	     own declaration, the system prefers that one. -->
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.ni.tdms</string>
+			<key>UTTypeDescription</key>
+			<string>TDMS Measurement File</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>tdms</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/x-tdms</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<!-- Lists TDMSee as a viewer of .tdms files, so it is offered when one is tapped in
+	     Files (iPad) or opened from Finder (Mac). Viewer, not Editor: TDMSee never
+	     writes the file. "Alternate" because TDMSee does not own the format. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>TDMS Measurement File</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.ni.tdms</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
