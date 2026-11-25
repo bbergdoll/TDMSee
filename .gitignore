@@ -6,6 +6,10 @@
 xcuserdata/
 *.xcworkspace/xcuserdata/
 
+# Xcode Cloud link (product and target IDs). Xcode rewrites it whenever it opens a
+# project connected to Xcode Cloud; the workflows themselves live on Apple's servers.
+**/xcshareddata/xcodecloud/
+
 # Build artifacts
 build/
 build-universal/
