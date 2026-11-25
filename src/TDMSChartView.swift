@@ -66,20 +66,85 @@ struct TDMSUnitChart: View {
     @AppStorage(TDMSChartSettings.cursorEnabledKey) private var cursorModeEnabled = false
     @AppStorage(TDMSChartSettings.zoomModeKey)     private var zoomModeRawValue  = TDMSChartZoomMode.xAndY.rawValue
     @AppStorage(TDMSChartSettings.chartStyleKey)   private var chartStyleRawValue = TDMSChartStyle.line.rawValue
-    @State private var gestureStartXLength: Double?
-    @State private var gestureStartScrollX: Double?
-    @State private var gestureStartYDomain: ClosedRange<Double>?
+    @AppStorage(TDMSChartSettings.chartToolKey)     private var chartToolRawValue = TDMSChartTool.zoom.rawValue
+    @AppStorage(TDMSChartSettings.zoomDirectionKey) private var zoomDirectionRawValue = TDMSZoomDirection.zoomIn.rawValue
+    /// The viewport when a pan drag or a pinch began. Each update is measured from
+    /// there rather than accumulated, so the view tracks the pointer or fingers exactly.
+    @State private var gestureStart: Viewport?
+    @State private var pinchStart: Viewport?
+    /// Where a pan drag was pressed, in the overlay's coordinate space.
+    @State private var panStartLocation: CGPoint?
     /// Rubber-band selection, in the chart overlay's coordinate space. Non-nil only
     /// while a drag is in flight.
     @State private var selectionStart: CGPoint?
     @State private var selectionCurrent: CGPoint?
-    @State private var isHoveringChart = false
+    /// The pointer over the plot, as a fraction of the plot area, plus the plot's size.
+    /// Nil when the pointer is elsewhere, which is how scrolling outside the chart is
+    /// left alone.
+    @State private var hover: PlotHover?
+    /// Zooms and pans go on the window's undo stack, so Edit › Undo (⌘Z) steps back
+    /// through them and Redo forward again.
+    @Environment(\.undoManager) private var undoManager
+    /// Owns this chart's undo actions, so they can be dropped together when the
+    /// plotted channels change or the graph goes away.
+    @State private var undoTarget = ViewportUndoTarget()
+    /// When the last scroll recorded an undo step; a run of scroll events close
+    /// together is one step.
+    @State private var lastScrollUndo = Date.distantPast
+    /// Whether the newest undo step is one of this chart's, for the header button.
+    @State private var canUndoViewChange = false
+    @State private var canRedoViewChange = false
 #if os(macOS)
     @State private var scrollEventMonitor: Any?
+    @State private var scrollHandler = ScrollHandlerBox()
 #endif
 
     /// Share of the data's y-range left clear above and below it in the default view.
     private static let yHeadroomFraction = 0.05
+    /// Smallest visible share of the data's extent, the limit of zooming in.
+    private static let minZoomFraction = 0.005
+    /// Zoom factor of one click with the Zoom tool.
+    private static let clickZoom = 2.0
+    /// Zoom factor per scroll-wheel line.
+    private static let lineZoom = 1.15
+    /// Zoom per point of precise (trackpad) scrolling, as an exponent.
+    private static let pixelZoom = 0.004
+    /// Share of the visible width one scroll-wheel line pans.
+    private static let linePan = 0.05
+    /// A press that moves less than this (in points) is a click, not a drag.
+    private static let clickSlop: CGFloat = 4
+    /// Scroll events further apart than this start a new undo step.
+    private static let scrollUndoGap: TimeInterval = 0.5
+    private static let zoomActionName = "Zoom"
+    private static let panActionName = "Pan"
+
+    final class ViewportUndoTarget {}
+
+#if os(macOS)
+    /// Holds the scroll handler from the most recent render, for the event monitor.
+    final class ScrollHandlerBox {
+        var handle: ((NSEvent) -> NSEvent?)?
+    }
+#endif
+
+    struct Viewport: Equatable {
+        let scrollX: Double
+        let visibleXLength: Double?
+        let visibleYDomain: ClosedRange<Double>?
+    }
+
+    struct PlotHover: Equatable {
+        let fraction: CGPoint
+        let plotSize: CGSize
+    }
+
+    private var chartTool: TDMSChartTool {
+        TDMSChartTool(rawValue: chartToolRawValue) ?? .zoom
+    }
+
+    private var zoomMode: TDMSChartZoomMode {
+        TDMSChartZoomMode(rawValue: zoomModeRawValue) ?? .xAndY
+    }
 
     struct Series: Identifiable {
         let id: UUID
@@ -312,7 +377,7 @@ struct TDMSUnitChart: View {
         let lower = Swift.min(a, b)
         let upper = Swift.max(a, b)
         // Refuse to zoom past the resolution the reader can supply.
-        let minLength = xDomain.length * 0.005
+        let minLength = xDomain.length * Self.minZoomFraction
         visibleXLength = Swift.min(Swift.max(upper - lower, minLength), xDomain.length)
         scrollX = lower
         clampScrollX(to: xDomain)
@@ -352,18 +417,152 @@ struct TDMSUnitChart: View {
         }
     }
 
-    /// Shrinks the visible x-window around the current viewport center.
-    private func zoomIn(domain: XDomain) {
-        let current = visibleXLength ?? domain.length
-        visibleXLength = max(domain.length * 0.01, current * 0.5)
-        clampScrollX(to: domain)
+    /// Zooms by `factor` (above 1 zooms in, below 1 out), keeping the value at plot
+    /// fraction `at` (from the plot's left and top edges) where it is on screen: the
+    /// point under a click, the scroll wheel or a pinch stays put. In x-only mode the
+    /// y range is left alone.
+    private func zoom(by factor: Double, at fraction: CGPoint) {
+        guard factor.isFinite, factor > 0, let xDomain = domain else { return }
+        let fx = min(max(Double(fraction.x), 0), 1)
+        let fy = min(max(Double(fraction.y), 0), 1)
+
+        let vx = visibleXRange
+        let currentX = vx.upperBound - vx.lowerBound
+        let anchorX = vx.lowerBound + fx * currentX
+        let length = min(max(currentX / factor, xDomain.length * Self.minZoomFraction), xDomain.length)
+        visibleXLength = length
+        scrollX = anchorX - fx * length
+        clampScrollX(to: xDomain)
+
+        guard zoomMode == .xAndY, let yDomain else { return }
+        let vy = visibleYDomain ?? yDomain.range
+        let currentY = vy.upperBound - vy.lowerBound
+        // Screen y grows downwards, so the top of the plot is the larger value.
+        let anchorY = vy.upperBound - fy * currentY
+        let span = min(max(currentY / factor, yDomain.length * Self.minZoomFraction), yDomain.length)
+        let upper = anchorY + fy * span
+        visibleYDomain = normalizedRange(lower: upper - span, upper: upper, fallback: yDomain.range)
+        clampYDomain(to: yDomain)
     }
 
-    /// Expands the visible x-window up to the full domain.
-    private func zoomOut(domain: XDomain) {
-        let current = visibleXLength ?? domain.length
-        visibleXLength = min(domain.length, current * 2.0)
-        clampScrollX(to: domain)
+    /// Zooms in or out around the centre of the plot, for the menu commands.
+    private func zoomIn() {
+        recordingUndo { zoom(by: Self.clickZoom, at: CGPoint(x: 0.5, y: 0.5)) }
+    }
+
+    private func zoomOut() {
+        recordingUndo { zoom(by: 1 / Self.clickZoom, at: CGPoint(x: 0.5, y: 0.5)) }
+    }
+
+    private var currentViewport: Viewport {
+        Viewport(scrollX: scrollX, visibleXLength: visibleXLength, visibleYDomain: visibleYDomain)
+    }
+
+    private func restore(_ viewport: Viewport) {
+        scrollX = viewport.scrollX
+        visibleXLength = viewport.visibleXLength
+        visibleYDomain = viewport.visibleYDomain
+    }
+
+    /// Where `location` (overlay coordinates) falls in the plot area, as fractions
+    /// from its left and top edges, clamped to the plot.
+    private func plotFraction(of location: CGPoint, in frame: CGRect) -> CGPoint {
+        guard frame.width > 0, frame.height > 0 else { return CGPoint(x: 0.5, y: 0.5) }
+        let fx = (location.x - frame.minX) / frame.width
+        let fy = (location.y - frame.minY) / frame.height
+        return CGPoint(x: min(max(fx, 0), 1), y: min(max(fy, 0), 1))
+    }
+
+    /// Moves the view so the data under the pointer when the pan began follows it,
+    /// without leaving the data's extent. `translation` is in points.
+    private func pan(by translation: CGSize, from start: Viewport, plotSize: CGSize) {
+        guard let xDomain = domain, plotSize.width > 0, plotSize.height > 0 else { return }
+        restore(start)
+        let xLength = min(visibleXLength ?? xDomain.length, xDomain.length)
+        scrollX -= Double(translation.width / plotSize.width) * xLength
+        clampScrollX(to: xDomain)
+
+        guard let yDomain else { return }
+        let vy = visibleYDomain ?? yDomain.range
+        // Dragging down shows higher values: screen y grows downwards.
+        let delta = Double(translation.height / plotSize.height) * (vy.upperBound - vy.lowerBound)
+        shiftYDomain(by: delta, within: yDomain)
+    }
+
+    /// Moves the view along x by `fraction` of the visible width (positive moves
+    /// later in the data).
+    private func scrollXBy(fraction: Double) {
+        guard let xDomain = domain else { return }
+        let length = min(visibleXLength ?? xDomain.length, xDomain.length)
+        scrollX += fraction * length
+        clampScrollX(to: xDomain)
+    }
+
+    /// Ends any drag in flight, for example when the tool changes under it.
+    private func cancelDrags() {
+        selectionStart = nil
+        selectionCurrent = nil
+        panStartLocation = nil
+        gestureStart = nil
+        pinchStart = nil
+    }
+
+    /// Records `before` as an undo step named `name`, unless nothing changed. Undoing
+    /// it registers the reverse, which is what Redo performs.
+    private func registerUndo(restoring before: Viewport, name: String) {
+        guard let undoManager, before != currentViewport else { return }
+        undoManager.registerUndo(withTarget: undoTarget) { _ in
+            let after = currentViewport
+            restore(before)
+            clampToData()
+            registerUndo(restoring: after, name: name)
+        }
+        undoManager.setActionName(name)
+        refreshUndoState()
+    }
+
+    /// Runs `change` on the viewport and records it as one undo step.
+    private func recordingUndo(_ name: String = zoomActionName, _ change: () -> Void) {
+        let before = currentViewport
+        change()
+        registerUndo(restoring: before, name: name)
+    }
+
+    /// Like `recordingUndo`, but a burst of scroll events makes a single step.
+    private func recordingScrollUndo(_ name: String, _ change: () -> Void) {
+        let now = Date()
+        let startsStep = now.timeIntervalSince(lastScrollUndo) > Self.scrollUndoGap
+            || undoManager?.undoActionName != name
+        lastScrollUndo = now
+        if startsStep {
+            recordingUndo(name, change)
+        } else {
+            change()
+        }
+    }
+
+    /// Forgets this chart's undo steps: they describe a view that no longer exists.
+    private func clearUndo() {
+        undoManager?.removeAllActions(withTarget: undoTarget)
+        lastScrollUndo = .distantPast
+        refreshUndoState()
+    }
+
+    private func refreshUndoState() {
+        let names = [Self.zoomActionName, Self.panActionName]
+        canUndoViewChange = undoManager.map { $0.canUndo && names.contains($0.undoActionName) } ?? false
+        canRedoViewChange = undoManager.map { $0.canRedo && names.contains($0.redoActionName) } ?? false
+    }
+
+    /// Keeps a restored viewport inside the data, which may have been re-read since.
+    private func clampToData() {
+        if let domain {
+            if let length = visibleXLength { visibleXLength = Swift.min(length, domain.length) }
+            clampScrollX(to: domain)
+        }
+        if let yDomain, visibleYDomain != nil {
+            clampYDomain(to: yDomain)
+        }
     }
 
     /// Resets x/y viewport to full extents for current series.
@@ -432,6 +631,45 @@ struct TDMSUnitChart: View {
             Text(unit)
                 .font(.headline)
             Spacer()
+
+            if domain != nil {
+                Picker("Tool", selection: $chartToolRawValue) {
+                    ForEach(TDMSChartTool.allCases, id: \.rawValue) { tool in
+                        Label(tool.label, systemImage: tool.systemImage)
+                            .tag(tool.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .help("Zoom: drag a rectangle, click or scroll to zoom. Pan: drag to move, scroll along x.")
+
+                // Which way a click zooms. It only applies to the Zoom tool, so with Pan
+                // it stays in place but disabled, rather than moving the controls around it.
+                Picker("Click Zooms", selection: $zoomDirectionRawValue) {
+                    ForEach(TDMSZoomDirection.allCases, id: \.rawValue) { direction in
+                        Image(systemName: direction.systemImage)
+                            .accessibilityLabel(direction.label)
+                            .tag(direction.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .disabled(chartTool != .zoom)
+                .help("Whether a click zooms in or out. Hold Option to do the opposite.")
+            }
+
+            Picker("Zoom Axes", selection: $zoomModeRawValue) {
+                ForEach(TDMSChartZoomMode.allCases, id: \.rawValue) { mode in
+                    Text("Zoom Axes: \(mode.menuTitle)").tag(mode.rawValue)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .help("Whether zooming changes only the x-axis or both axes")
+
             // Chart style picker
             Picker("Style", selection: $chartStyleRawValue) {
                 ForEach(TDMSChartStyle.allCases, id: \.rawValue) { style in
@@ -453,17 +691,15 @@ struct TDMSUnitChart: View {
                               systemImage: cursorModeEnabled ? "cursorarrow.motionlines" : "cursorarrow")
                     }
                     Button {
-                        zoomOut(domain: domain)
+                        undoManager?.undo()
                     } label: {
-                        Image(systemName: "minus.magnifyingglass")
+                        Image(systemName: "arrow.uturn.backward")
                     }
-                    Button {
-                        zoomIn(domain: domain)
-                    } label: {
-                        Image(systemName: "plus.magnifyingglass")
-                    }
+                    .disabled(!canUndoViewChange)
+                    .help("Undo the last zoom or pan (⌘Z)")
+                    .accessibilityLabel("Undo Zoom")
                     Button("Reset") {
-                        resetZoom(domain: domain)
+                        recordingUndo { resetZoom(domain: domain) }
                     }
                 }
                 .buttonStyle(.borderless)
@@ -482,6 +718,9 @@ struct TDMSUnitChart: View {
         )
 
         let chartStyle = TDMSChartStyle(rawValue: chartStyleRawValue) ?? .line
+#if os(macOS)
+        scrollHandler.handle = { handleScroll($0) }
+#endif
 
         let baseChart = Chart {
             ForEach(chartPoints) { point in
@@ -534,13 +773,13 @@ struct TDMSUnitChart: View {
         return baseChart
         .onAppear {
             syncVisibleDomain()
-            isHoveringChart = true
 #if os(macOS)
             installScrollMonitorIfNeeded()
 #endif
         }
         .onDisappear {
-            isHoveringChart = false
+            hover = nil
+            clearUndo()
 #if os(macOS)
             removeScrollMonitor()
 #endif
@@ -564,56 +803,137 @@ struct TDMSUnitChart: View {
                         // decides whether it was a click or a drag.
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
-                                if selectionStart == nil {
-                                    selectionStart = value.startLocation
+                                guard let plotFrame = proxy.plotFrame else { return }
+                                switch chartTool {
+                                case .zoom:
+                                    if selectionStart == nil {
+                                        selectionStart = value.startLocation
+                                    }
+                                    selectionCurrent = value.location
+                                case .pan:
+                                    if panStartLocation == nil {
+                                        panStartLocation = value.startLocation
+                                        gestureStart = currentViewport
+                                    }
+                                    guard let start = gestureStart else { return }
+                                    pan(by: value.translation, from: start, plotSize: geometry[plotFrame].size)
                                 }
-                                selectionCurrent = value.location
                             }
                             .onEnded { value in
-                                let start = selectionStart ?? value.startLocation
+                                if panStartLocation != nil {
+                                    if let start = gestureStart {
+                                        registerUndo(restoring: start, name: Self.panActionName)
+                                    }
+                                    panStartLocation = nil
+                                    gestureStart = nil
+                                    return
+                                }
+                                guard let start = selectionStart else { return }
                                 selectionStart = nil
                                 selectionCurrent = nil
 
-                                // Too small to be a deliberate selection: treat it as a
-                                // click, which is how the cursor gets placed.
-                                if abs(value.location.x - start.x) < 4,
-                                   abs(value.location.y - start.y) < 4 {
-                                    guard cursorModeEnabled, let plotFrame = proxy.plotFrame else { return }
-                                    let origin = geometry[plotFrame].origin
-                                    if let xValue: Double = proxy.value(atX: value.location.x - origin.x) {
-                                        cursorX = xValue
+                                let isClick = abs(value.location.x - start.x) < Self.clickSlop
+                                    && abs(value.location.y - start.y) < Self.clickSlop
+                                guard isClick else {
+                                    recordingUndo {
+                                        zoomToSelection(from: start, to: value.location, proxy: proxy, geometry: geometry)
                                     }
                                     return
                                 }
-
-                                zoomToSelection(from: start, to: value.location, proxy: proxy, geometry: geometry)
+                                // A click zooms around the clicked point; Option inverts
+                                // the direction.
+                                guard let plotFrame = proxy.plotFrame else { return }
+                                var zoomsIn = TDMSZoomDirection(rawValue: zoomDirectionRawValue) != .zoomOut
+#if os(macOS)
+                                // The event being handled carries the modifiers held for
+                                // this click; NSEvent.modifierFlags only sees the keyboard now.
+                                let flags = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+                                if flags.contains(.option) { zoomsIn.toggle() }
+#endif
+                                recordingUndo {
+                                    zoom(by: zoomsIn ? Self.clickZoom : 1 / Self.clickZoom,
+                                         at: plotFraction(of: start, in: geometry[plotFrame]))
+                                }
                             }
                     )
                     .simultaneousGesture(
                         MagnifyGesture()
                             .onChanged { value in
-                                applyPinchZoom(magnification: value.magnification)
+                                guard let plotFrame = proxy.plotFrame else { return }
+                                if pinchStart == nil {
+                                    pinchStart = currentViewport
+                                }
+                                guard let start = pinchStart else { return }
+                                // Measured from where the pinch began, around the point
+                                // between the fingers.
+                                restore(start)
+                                let anchor = CGPoint(
+                                    x: value.startAnchor.x * geometry.size.width,
+                                    y: value.startAnchor.y * geometry.size.height
+                                )
+                                zoom(by: Double(value.magnification),
+                                     at: plotFraction(of: anchor, in: geometry[plotFrame]))
                             }
                             .onEnded { _ in
-                                endPinchZoom()
+                                if let start = pinchStart {
+                                    registerUndo(restoring: start, name: Self.zoomActionName)
+                                }
+                                pinchStart = nil
                             }
                     )
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let location):
+                            guard let plotFrame = proxy.plotFrame else { return }
+                            let frame = geometry[plotFrame]
+                            hover = PlotHover(fraction: plotFraction(of: location, in: frame), plotSize: frame.size)
+                            // The cursor readout follows the pointer across the plot.
+                            if cursorModeEnabled, frame.contains(location),
+                               let xValue: Double = proxy.value(atX: location.x - frame.minX) {
+                                cursorX = xValue
+                            }
+                        case .ended:
+                            hover = nil
+                        }
+                    }
+#if os(macOS)
+                    .pointerStyle(chartTool == .zoom ? .rectSelection
+                                  : panStartLocation != nil ? .grabActive : .grabIdle)
+#endif
                     .overlay {
                         selectionRectangle(in: geometry, proxy: proxy)
                     }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .tdmsChartZoomIn)) { _ in
-            guard let domain else { return }
-            zoomIn(domain: domain)
+            zoomIn()
         }
         .onReceive(NotificationCenter.default.publisher(for: .tdmsChartZoomOut)) { _ in
-            guard let domain else { return }
-            zoomOut(domain: domain)
+            zoomOut()
+        }
+        // Only when the newest step is a zoom or pan: the same undo stack can hold edits
+        // to the read-window fields, which this command must not reach.
+        .onReceive(NotificationCenter.default.publisher(for: .tdmsChartUndoZoom)) { _ in
+            if canUndoViewChange { undoManager?.undo() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .tdmsChartRedoZoom)) { _ in
+            if canRedoViewChange { undoManager?.redo() }
+        }
+        .onChange(of: chartToolRawValue) {
+            cancelDrags()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidCloseUndoGroup)) { _ in
+            refreshUndoState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidUndoChange)) { _ in
+            refreshUndoState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSUndoManagerDidRedoChange)) { _ in
+            refreshUndoState()
         }
         .onReceive(NotificationCenter.default.publisher(for: .tdmsChartResetZoom)) { _ in
             guard let domain else { return }
-            resetZoom(domain: domain)
+            recordingUndo { resetZoom(domain: domain) }
         }
         .onChange(of: cursorModeEnabled) {
             if !cursorModeEnabled {
@@ -623,26 +943,46 @@ struct TDMSUnitChart: View {
     }
 
 #if os(macOS)
-    /// Installs a local scroll-wheel monitor for vertical two-finger Y panning on macOS.
+    /// Installs a local scroll-wheel monitor for the plot on macOS.
+    ///
+    /// With the Zoom tool scrolling zooms around the pointer; with the Pan tool it
+    /// moves along the x-axis. Holding ⌘ zooms with either tool. Scrolling anywhere
+    /// but over the plot is passed on untouched.
     private func installScrollMonitorIfNeeded() {
         guard scrollEventMonitor == nil else { return }
-        // Convert predominantly vertical two-finger scroll gestures into Y-axis panning.
-        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
-            guard isHoveringChart else { return event }
-            let dx = event.scrollingDeltaX
-            let dy = event.scrollingDeltaY
-            // Dragging now selects a region to zoom into, so panning lives here: the
-            // dominant axis of a two-finger scroll decides which way the viewport moves.
-            if abs(dy) > abs(dx), abs(dy) > 0.01 {
-                handleYAxisScroll(deltaY: dy)
-                return nil
-            }
-            if abs(dx) > 0.01 {
-                handleXAxisScroll(deltaX: dx)
-                return nil
-            }
-            return event
+        // The monitor outlives this copy of the view, so it calls whichever handler the
+        // latest render left in the box rather than capturing this one's settings.
+        scrollEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [scrollHandler] event in
+            scrollHandler.handle?(event) ?? event
         }
+    }
+
+    private func handleScroll(_ event: NSEvent) -> NSEvent? {
+            guard let hover, domain != nil else { return event }
+            // Wheels report lines; trackpads report precise point deltas.
+            let precise = event.hasPreciseScrollingDeltas
+            let dx = Double(event.scrollingDeltaX)
+            let dy = Double(event.scrollingDeltaY)
+
+            if chartTool == .zoom || event.modifierFlags.contains(.command) {
+                guard dy != 0 else { return nil }
+                let factor = precise ? exp(dy * Self.pixelZoom) : pow(Self.lineZoom, dy)
+                recordingScrollUndo(Self.zoomActionName) {
+                    zoom(by: factor, at: hover.fraction)
+                }
+            } else {
+                // Pan tool: whichever way the wheel or fingers move, the view moves
+                // along x.
+                let d = abs(dx) > abs(dy) ? dx : dy
+                guard d != 0 else { return nil }
+                let fraction = precise
+                    ? -d / Swift.max(Double(hover.plotSize.width), 1)
+                    : -d * Self.linePan
+                recordingScrollUndo(Self.panActionName) {
+                    scrollXBy(fraction: fraction)
+                }
+            }
+            return nil
     }
 
     /// Removes the macOS scroll monitor when chart disappears.
@@ -741,56 +1081,9 @@ struct TDMSUnitChart: View {
         visibleYDomain = normalizedRange(lower: lower, upper: upper, fallback: yDomain.range)
     }
 
-    /// Applies pinch zoom according to the current zoom mode (x-only or x+y).
-    private func applyPinchZoom(magnification: CGFloat) {
-        guard let xDomain = domain, let yDomain = yDomain else { return }
-        let rawScale = Double(magnification)
-        guard rawScale.isFinite, rawScale > 0 else { return }
-        let scale = max(0.25, min(4.0, rawScale))
-        let zoomMode = TDMSChartZoomMode(rawValue: zoomModeRawValue) ?? .xAndY
-
-        if gestureStartXLength == nil {
-            gestureStartXLength = visibleXLength ?? xDomain.length
-            gestureStartScrollX = scrollX
-            gestureStartYDomain = visibleYDomain ?? yDomain.range
-        }
-
-        guard let startXLength = gestureStartXLength,
-              let startScrollX = gestureStartScrollX,
-              let startYDomain = gestureStartYDomain else {
-            return
-        }
-
-        if zoomMode == .xAxisOnly || zoomMode == .xAndY {
-            let minXLength = xDomain.length * 0.005
-            let newXLength = min(max(startXLength / scale, minXLength), xDomain.length)
-            let xCenter = startScrollX + startXLength * 0.5
-            visibleXLength = newXLength
-            scrollX = xCenter - newXLength * 0.5
-            clampScrollX(to: xDomain)
-        }
-
-        if zoomMode == .xAndY {
-            let startYLength = startYDomain.upperBound - startYDomain.lowerBound
-            let minYLength = yDomain.length * 0.005
-            let newYLength = min(max(startYLength / scale, minYLength), yDomain.length)
-            let yCenter = (startYDomain.lowerBound + startYDomain.upperBound) * 0.5
-            let lower = yCenter - newYLength * 0.5
-            let upper = yCenter + newYLength * 0.5
-            visibleYDomain = normalizedRange(lower: lower, upper: upper, fallback: yDomain.range)
-            clampYDomain(to: yDomain)
-        }
-    }
-
-    /// Clears cached pinch-gesture start state.
-    private func endPinchZoom() {
-        gestureStartXLength = nil
-        gestureStartScrollX = nil
-        gestureStartYDomain = nil
-    }
-
     /// Resets chart viewport when selected series identity changes.
     private func resetDomainsForCurrentSeries() {
+        clearUndo()
         guard let xDomain = domain else {
             visibleXLength = nil
             visibleYDomain = nil
@@ -806,37 +1099,14 @@ struct TDMSUnitChart: View {
             visibleYDomain = nil
         }
         cursorX = nil
-        endPinchZoom()
+        cancelDrags()
     }
 
-    /// Pans the x-axis viewport from trackpad/mouse wheel horizontal scroll.
-    private func handleXAxisScroll(deltaX: CGFloat) {
-        guard let xDomain = domain else { return }
-        let length = visibleXLength ?? xDomain.length
-        // Nothing to pan to when the whole domain is already on screen.
-        guard length < xDomain.length else { return }
-        scrollX -= Double(deltaX) * length / 120.0
-        clampScrollX(to: xDomain)
-    }
-
-    /// Pans the y-axis viewport from trackpad/mouse wheel vertical scroll.
-    private func handleYAxisScroll(deltaY: CGFloat) {
-        guard let yDomain = yDomain else { return }
-        let current: ClosedRange<Double>
-        if let visible = visibleYDomain {
-            current = visible
-        } else {
-            // The full domain already carries its headroom; insetting again here would
-            // quietly zoom in on the first scroll.
-            current = yDomain.range
-            visibleYDomain = current
-        }
-
-        let span = max(current.upperBound - current.lowerBound, 1e-12)
-        let delta = Double(deltaY) * span / 120.0
+    /// Shifts the visible y range by `delta`, keeping it inside the data.
+    private func shiftYDomain(by delta: Double, within yDomain: YDomain) {
+        let current = visibleYDomain ?? yDomain.range
         var lower = current.lowerBound + delta
         var upper = current.upperBound + delta
-
         if lower < yDomain.min {
             upper += yDomain.min - lower
             lower = yDomain.min
@@ -845,7 +1115,11 @@ struct TDMSUnitChart: View {
             lower -= upper - yDomain.max
             upper = yDomain.max
         }
-        visibleYDomain = normalizedRange(lower: lower, upper: upper, fallback: yDomain.range)
+        visibleYDomain = normalizedRange(
+            lower: Swift.max(lower, yDomain.min),
+            upper: Swift.min(upper, yDomain.max),
+            fallback: yDomain.range
+        )
     }
 
     /// Normalizes numeric bounds into a safe non-degenerate ClosedRange.
