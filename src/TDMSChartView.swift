@@ -626,13 +626,65 @@ struct TDMSUnitChart: View {
         }
     }
 
+    /// The header row: unit title, chart tools and view actions. On a wide window it is
+    /// one row. A narrow one (an 11-inch iPad in portrait has about 500pt beside the
+    /// channel list) cannot fit every control on a line, and squeezing them stretched
+    /// buttons and pushed the row past both edges of the window, so the controls wrap
+    /// onto a second row, then a third, as space runs out. The title and the actions
+    /// stay on the first row, where they are in the one-row layout too.
     private var headerView: some View {
-        HStack {
-            Text(unit)
-                .font(.headline)
-            Spacer()
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                headerTitle
+                Spacer(minLength: 8)
+                toolControls
+                viewControls
+                actionControls
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    headerTitle
+                    Spacer(minLength: 8)
+                    actionControls
+                }
+                HStack {
+                    toolControls
+                    viewControls
+                    Spacer(minLength: 0)
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    headerTitle
+                    Spacer(minLength: 8)
+                    actionControls
+                }
+                HStack {
+                    toolControls
+                    Spacer(minLength: 0)
+                }
+                HStack {
+                    viewControls
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
 
-            if domain != nil {
+    private var headerTitle: some View {
+        // In the narrowest layout the title shares its row only with the actions, and
+        // a very long unit name truncates rather than wrapping or pushing them off.
+        Text(unit)
+            .font(.headline)
+            .lineLimit(1)
+            .truncationMode(.tail)
+    }
+
+    /// Zoom/Pan tool and click direction. Only meaningful once there is data to zoom.
+    @ViewBuilder
+    private var toolControls: some View {
+        if domain != nil {
+            HStack {
                 Picker("Tool", selection: $chartToolRawValue) {
                     ForEach(TDMSChartTool.allCases, id: \.rawValue) { tool in
                         Label(tool.label, systemImage: tool.systemImage)
@@ -659,7 +711,12 @@ struct TDMSUnitChart: View {
                 .disabled(chartTool != .zoom)
                 .help("Whether a click zooms in or out. Hold Option to do the opposite.")
             }
+        }
+    }
 
+    /// Zoom axes and chart style menus.
+    private var viewControls: some View {
+        HStack {
             Picker("Zoom Axes", selection: $zoomModeRawValue) {
                 ForEach(TDMSChartZoomMode.allCases, id: \.rawValue) { mode in
                     Text("Zoom Axes: \(mode.menuTitle)").tag(mode.rawValue)
@@ -681,15 +738,26 @@ struct TDMSUnitChart: View {
             .labelsHidden()
             .help("Chart style")
             .frame(width: 130)
+        }
+    }
 
-            if let domain {
-                HStack(spacing: 8) {
-                    Button {
-                        cursorModeEnabled.toggle()
-                    } label: {
-                        Label(cursorModeEnabled ? "Cursor On" : "Cursor Off",
-                              systemImage: cursorModeEnabled ? "cursorarrow.motionlines" : "cursorarrow")
-                    }
+    /// Cursor toggle, undo and reset.
+    @ViewBuilder
+    private var actionControls: some View {
+        if let domain {
+            HStack(spacing: 8) {
+                // An icon toggle that shows its state by being highlighted. A "Cursor On"
+                // / "Cursor Off" text label read as either a state or an action, and was
+                // the one control narrow layouts squeezed, wrapping it onto two lines.
+                Toggle(isOn: $cursorModeEnabled) {
+                    Label("Cursor", systemImage: "scope")
+                }
+                .toggleStyle(.button)
+                .labelStyle(.iconOnly)
+                .help("Show a cursor that reads out values under the pointer")
+                .accessibilityValue(cursorModeEnabled ? "On" : "Off")
+
+                Group {
                     Button {
                         undoManager?.undo()
                     } label: {
@@ -704,6 +772,7 @@ struct TDMSUnitChart: View {
                 }
                 .buttonStyle(.borderless)
             }
+            .fixedSize()
         }
     }
 

@@ -19,5 +19,9 @@
 	<string>TDMSee.help</string>
 	<key>CFBundleHelpBookName</key>
 	<string>TDMSee Help</string>
+	<!-- Export compliance: TDMSee uses no encryption beyond what the OS provides, so
+	     App Store Connect can release each build without asking the question again. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>
