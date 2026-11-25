@@ -46,7 +46,62 @@ func iosTinted(_ light: CGImage) -> CGImage {
     return c.makeImage()!
 }
 
+func rgb(_ hex: UInt32) -> CGColor {
+    CGColor(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+}
+
+/// 16 and 32 px Mac icons. Shrinking the detailed artwork blurs it into a blob at
+/// these sizes, so they are drawn directly at pixel size as a simplified version of
+/// the same idea: a table panel behind a front panel holding a step trace. Colours
+/// are sampled from the source artwork.
+func macSmall(_ size: Int) -> CGImage {
+    let s = CGFloat(size)
+    let c = context(size)
+    let tile = CGRect(x: s * 100 / 1024, y: s * 100 / 1024, width: s * 824 / 1024, height: s * 824 / 1024)
+    let shape = CGPath(roundedRect: tile, cornerWidth: tile.width * 185.4 / 824, cornerHeight: tile.width * 185.4 / 824, transform: nil)
+    c.saveGState()
+    c.setShadow(offset: CGSize(width: 0, height: -s * 10 / 1024), blur: s * 22 / 1024, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.35))
+    c.addPath(shape); c.setFillColor(rgb(0x0A1E33)); c.fillPath()
+    c.restoreGState()
+    c.saveGState(); c.addPath(shape); c.clip()
+    let gradient = CGGradient(colorsSpace: space, colors: [rgb(0x2C4A63), rgb(0x0A1E33)] as CFArray, locations: [0, 1])!
+    c.drawLinearGradient(gradient, start: CGPoint(x: tile.midX, y: tile.maxY), end: CGPoint(x: tile.midX, y: tile.minY), options: [])
+    c.restoreGState()
+
+    // Artwork in a 100 × 100 y-down space over the tile. Line widths are set in pixels
+    // so they stay crisp: about 1 px at 16 px and 1.5 px at 32 px.
+    let unit = tile.width / 100
+    let line: CGFloat = size <= 16 ? 1.0 : 1.5
+    c.translateBy(x: tile.minX, y: tile.maxY)
+    c.scaleBy(x: unit, y: -unit)
+    func rounded(_ r: CGRect, _ radius: CGFloat) -> CGPath { CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil) }
+
+    // Back panel: a table, body with a bright header band.
+    let table = CGRect(x: 14, y: 14, width: 48, height: 38)
+    c.saveGState(); c.addPath(rounded(table, 6)); c.clip()
+    c.setFillColor(rgb(0x2F76A7)); c.fill(table)
+    c.setFillColor(rgb(0x25FBFE)); c.fill(CGRect(x: table.minX, y: table.minY, width: table.width, height: 12))
+    c.restoreGState()
+
+    // Front panel: dark fill, green border, step trace.
+    let front = CGRect(x: 32, y: 36, width: 56, height: 50)
+    c.addPath(rounded(front, 7)); c.setFillColor(rgb(0x0F3446)); c.fillPath()
+    c.addPath(rounded(front, 7)); c.setStrokeColor(rgb(0x58EFA5)); c.setLineWidth(line / unit); c.strokePath()
+    c.setLineCap(.round); c.setLineJoin(.round)
+    c.setStrokeColor(rgb(0x7CF7B8)); c.setLineWidth(line * 1.3 / unit)
+    if size <= 16 {
+        // A single step up: the three-segment trace has no room to read at 16 px.
+        c.addLines(between: [CGPoint(x: 41, y: 74), CGPoint(x: 58, y: 74), CGPoint(x: 58, y: 56), CGPoint(x: 79, y: 56)])
+    } else {
+        c.addLines(between: [CGPoint(x: 40, y: 75), CGPoint(x: 53, y: 75), CGPoint(x: 53, y: 57),
+                             CGPoint(x: 67, y: 57), CGPoint(x: 67, y: 67), CGPoint(x: 80, y: 67)])
+    }
+    c.strokePath()
+    return c.makeImage()!
+}
+
 func mac(_ size: Int) -> CGImage {
+    if size <= 32 { return macSmall(size) }
     // Draw at 1024 and downscale once, so small sizes get proper filtering.
     let big = context(1024)
     let tile = CGRect(x: 100, y: 100, width: 824, height: 824)

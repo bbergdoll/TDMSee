@@ -16,3 +16,8 @@ The script crops the artwork just inside its drawn border, then writes the iPad
 light, dark and tinted images and the ten macOS sizes, framing the Mac versions on
 Apple's standard 824 px rounded tile. Replace the source and rerun it to update the
 icon.
+
+The 16 and 32 px Mac icons are not shrunk from the source: the detailed artwork
+blurs at that size, so the script draws a simplified version instead (a table panel
+behind a green front panel with a step trace, in colours sampled from the source).
+If the source changes substantially, update `macSmall` in the script to match.
