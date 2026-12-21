@@ -41,7 +41,7 @@ Browse, plot and export your measurements without LabVIEW or DIAdem.</p>
 - **Native on Mac and iPad.** Built in SwiftUI with Swift Charts, with menus and
   keyboard shortcuts on the Mac and touch, pinch and the Files app on iPad.
 - **It's yours.** No account, no license server and no tracking. TDMSee reads files
-  you choose, and nothing leaves your device.
+  you choose, and nothing leaves your device. See the [privacy policy](src/PrivacyPolicy.md).
 
 ## Features
 

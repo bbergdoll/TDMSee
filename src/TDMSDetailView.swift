@@ -27,6 +27,11 @@ struct TDMSDetailView: View {
                         Button("Open Sample File") {
                             viewModel.openSampleFile()
                         }
+                        Button("Privacy Policy") {
+                            viewModel.showPrivacyPolicy = true
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.callout)
                     }
                 } else if viewModel.selectedChannelIDs.isEmpty && !viewModel.isOpeningFile {
                     ContentUnavailableView("No Channels Selected", systemImage: "waveform", description: Text("Select one or more channels to view data."))

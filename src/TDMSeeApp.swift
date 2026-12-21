@@ -86,6 +86,9 @@ struct TDMSeeApp: App {
                     NSApp.orderFrontStandardAboutPanel(options: aboutPanelOptions())
                     NSApp.activate(ignoringOtherApps: true)
                 }
+                Button("Privacy Policy…") {
+                    viewModel.showPrivacyPolicy = true
+                }
             }
 
             CommandGroup(after: .newItem) {
