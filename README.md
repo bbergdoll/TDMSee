@@ -13,6 +13,8 @@ Browse, plot and export your measurements without LabVIEW or DIAdem.</p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0d9488" alt="MIT license"></a>
 </p>
 
+<p align="center"><img src=".github/assets/graph.png" alt="TDMSee on the Mac plotting the air temperature of two weather stations, with each channel's statistics and properties in the inspector"></p>
+
 <div align="center">
 
 **[Releases](https://github.com/bbergdoll/TDMSee/releases/latest)** · [Build from source](docs/DEVELOPMENT.md#building) · [How the reader works](docs/DEVELOPMENT.md#the-tdms-reader)
@@ -42,6 +44,14 @@ Browse, plot and export your measurements without LabVIEW or DIAdem.</p>
   you choose, and nothing leaves your device.
 
 ## Features
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src=".github/assets/zoom.png" alt="Two temperature channels zoomed in to a few days of data"><br><b>Zoom into any detail</b><br>Drag a rectangle, click, scroll or pinch to zoom, and undo a step at a time.</td>
+    <td width="33%" valign="top"><img src=".github/assets/table.png" alt="Two temperature channels side by side in the table view"><br><b>Table view</b><br>The stored values of every selected channel, side by side.</td>
+    <td width="33%" valign="top"><img src=".github/assets/filter.png" alt="The channel list filtered to wind speed channels with the wildcard *Wind*"><br><b>Wildcard filter</b><br>Narrow hundreds of channels down to the ones you need.</td>
+  </tr>
+</table>
 
 - **Channel browser**: every group and channel, with a wildcard filter (`CAN*`, `LIN_?1`).
 - **Table and graph**: zoom and pan tools, undo zoom, a value cursor, and line or point styles.
