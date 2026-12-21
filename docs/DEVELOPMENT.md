@@ -40,6 +40,7 @@ To run the UI against synthetic data instead of a real file, build with the
   - `TDMSSwiftReader.swift` the TDMS parser and index
   - `TDMSReader.swift` the reader protocol, its factory, and a mock reader for UI work
   - `TDMSViewModel.swift` file/channel state; the rest of `src/` is views
+  - `PrivacyPolicy.md` the policy shown in the app; update its effective date when it changes
   - `SampleData/` the demo file behind **Open Sample File**
 - `Resources/` the Info.plist and the Mac help book
 - `Config/` shared and local build settings (see Building)

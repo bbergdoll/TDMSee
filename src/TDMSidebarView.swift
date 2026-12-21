@@ -80,11 +80,19 @@ struct TDMSidebarView: View {
     /// channels, so the one thing it reports — how many are selected — was only visible
     /// to someone who had already scrolled to the end.
     private var selectionFooter: some View {
-        Text(viewModel.selectionCountText)
+        HStack {
+            Text(viewModel.selectionCountText)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+#if os(iOS)
+            // The Mac has this in the app menu. iPad has no such menu, and the link on
+            // the empty screen is gone once a file is open.
+            Button("Privacy Policy") { viewModel.showPrivacyPolicy = true }
+                .buttonStyle(.borderless)
+#endif
+        }
             .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
     }

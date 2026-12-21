@@ -32,6 +32,7 @@ final class TDMSViewModel: ObservableObject {
     @Published var isExporterPresented = false
     @Published var exportDocument: CSVDocument?
     @Published var showFileImporter = false
+    @Published var showPrivacyPolicy = false
     @Published var analysisTabs: [TDMSAnalysisTab]
     @Published var activeTabID: UUID
     /// The last few files opened, newest first. Backed by security-scoped bookmarks so

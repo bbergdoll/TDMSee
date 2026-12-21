@@ -101,6 +101,9 @@ struct TDMSMainView: View {
                 viewModel.error = TDMSReaderError.ioFailure(error.localizedDescription)
             }
         }
+        .sheet(isPresented: $viewModel.showPrivacyPolicy) {
+            TDMSPrivacyPolicyView()
+        }
         .alert("Error", isPresented: Binding(
             get: { viewModel.error != nil },
             set: { if !$0 { viewModel.error = nil } }
