@@ -151,12 +151,10 @@ sidecar keyed by size and mtime, or read NI's own `.tdms_index` file when one ex
 ## Sandbox file access
 
 The app is sandboxed, so its reach outside the files you pick is set by build
-settings rather than an entitlements file. Both configurations set:
+settings rather than an entitlements file. Both configurations set just one:
 
 - `ENABLE_USER_SELECTED_FILES = readwrite` — files chosen through the open panel,
   and the save location for CSV export
-- `ENABLE_FILE_ACCESS_DOWNLOADS_FOLDER = readonly` — TDMS logs usually arrive in
-  `~/Downloads`
 
 Open Recent stores security-scoped bookmarks rather than paths, so remembered files
 reopen after a relaunch without the user having to pick them again.
