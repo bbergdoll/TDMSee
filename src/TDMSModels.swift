@@ -64,6 +64,34 @@ struct TDMSChannelData: Hashable, Sendable {
     let values: [Double]
     let stringValues: [String]?
     let times: [Double]?
+
+    /// The value at `x`, linearly interpolated between neighbouring samples, or nil
+    /// outside the data. `x` is in seconds, or a sample index when there are no times.
+    func value(at x: Double) -> Double? {
+        let count = values.count
+        guard count > 0 else { return nil }
+        let times = times.flatMap { $0.count == count ? $0 : nil }
+        func position(_ index: Int) -> Double { times?[index] ?? Double(index) }
+        guard x >= position(0), x <= position(count - 1) else { return nil }
+
+        // The first sample at or after x.
+        var low = 0
+        var high = count - 1
+        while low < high {
+            let mid = (low + high) / 2
+            if position(mid) < x {
+                low = mid + 1
+            } else {
+                high = mid
+            }
+        }
+        guard low > 0 else { return values[0] }
+        let x0 = position(low - 1)
+        let x1 = position(low)
+        // Landing on a sample gives that sample, whatever its neighbour holds.
+        guard x < x1, x1 > x0 else { return values[low] }
+        return values[low - 1] + (x - x0) / (x1 - x0) * (values[low] - values[low - 1])
+    }
 }
 
 struct TDMSStatistics: Hashable, Sendable {

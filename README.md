@@ -99,7 +99,8 @@ TDMSee shows one part of a channel at a time. The bar along the bottom controls 
 - **Pinch**, or ⌘-scroll on the Mac, zooms around the pointer with either tool.
 - **Zoom Axes** sets whether zooming changes both axes or only the x-axis.
 - **Undo Zoom** (↶) goes back a step, and **Reset** shows everything again.
-- **Cursor** shows each channel's value under the pointer.
+- **Cursor** shows each channel's value under the pointer. On iPad, touch or drag a finger
+  across the plot to move it; pinch still zooms, and turning it off brings back drag-to-zoom.
 - **Chart Style** draws lines, points or both.
 
 </details>
