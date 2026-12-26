@@ -2,6 +2,8 @@ import SwiftUI
 import Charts
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
 #endif
 
 struct TDMSChartView: View {
@@ -312,44 +314,20 @@ struct TDMSUnitChart: View {
         return YDomain(min: lower, max: upper, length: upper - lower)
     }
 
-    // Legacy helpers kept for cursor readout (operates on the already-built series).
-    private func xDomain(for seriesList: [Series]) -> XDomain? {
-        var minValue = Double.greatestFiniteMagnitude
-        var maxValue = -Double.greatestFiniteMagnitude
-        for s in seriesList {
-            guard let first = s.x.first, let last = s.x.last else { continue }
-            minValue = min(minValue, first)
-            maxValue = max(maxValue, last)
-        }
-        guard minValue.isFinite, maxValue.isFinite, maxValue > minValue else { return nil }
-        return XDomain(min: minValue, max: maxValue, length: maxValue - minValue)
+    /// Moves the cursor to `location` (overlay coordinates), held inside the plot so a
+    /// finger sliding past its edge reads the last value rather than nothing.
+    private func moveCursor(to location: CGPoint, in frame: CGRect) {
+        let range = visibleXRange
+        let fraction = Double(plotFraction(of: location, in: frame).x)
+        cursorX = range.lowerBound + fraction * (range.upperBound - range.lowerBound)
     }
 
-    /// Interpolates y for a given x in one series for cursor readout.
-    private func yValue(at x: Double, in series: Series) -> Double? {
-        guard !series.x.isEmpty, series.x.count == series.y.count else { return nil }
-        guard let firstX = series.x.first, let lastX = series.x.last, x >= firstX, x <= lastX else { return nil }
-
-        var low = 0
-        var high = series.x.count - 1
-        while low < high {
-            let mid = (low + high) / 2
-            if series.x[mid] < x {
-                low = mid + 1
-            } else {
-                high = mid
-            }
+    /// Drops a cursor left behind by a read window that has moved on. While the new
+    /// window loads there is no domain to judge by, so the cursor is kept until there is.
+    private func clearCursorOutsideData() {
+        if let cursorX, let domain, !domain.range.contains(cursorX) {
+            self.cursorX = nil
         }
-        let upper = low
-        if upper == 0 { return series.y[0] }
-        if upper >= series.x.count { return series.y[series.x.count - 1] }
-        let lower = upper - 1
-        let x0 = series.x[lower]
-        let x1 = series.x[upper]
-        if x1 == x0 { return series.y[lower] }
-
-        let ratio = (x - x0) / (x1 - x0)
-        return series.y[lower] + ratio * (series.y[upper] - series.y[lower])
     }
 
     /// The x window actually rendered, derived from the same scrollX and
@@ -754,7 +732,7 @@ struct TDMSUnitChart: View {
                 }
                 .toggleStyle(.button)
                 .labelStyle(.iconOnly)
-                .help("Show a cursor that reads out values under the pointer")
+                .help("Show a cursor that reads out values under the pointer or finger")
                 .accessibilityValue(cursorModeEnabled ? "On" : "Off")
 
                 Group {
@@ -856,6 +834,9 @@ struct TDMSUnitChart: View {
         .onChange(of: seriesList.count) {
             syncVisibleDomain()
         }
+        .onChange(of: domain?.range) {
+            clearCursorOutsideData()
+        }
         .onChange(of: seriesIdentity) {
             // Reset viewport when the set of plotted channels changes.
             resetDomainsForCurrentSeries()
@@ -867,6 +848,15 @@ struct TDMSUnitChart: View {
                 Rectangle()
                     .fill(.clear)
                     .contentShape(Rectangle())
+#if os(iOS)
+                    // A finger cannot hover, so with the cursor on, touching or dragging
+                    // moves it. Attached first, this wins over the zoom and pan drag
+                    // below; a trackpad or mouse hovers instead and keeps that drag.
+                    .gesture(TDMSCursorTouchGesture(isEnabled: cursorModeEnabled) { location in
+                        guard let plotFrame = proxy.plotFrame else { return }
+                        moveCursor(to: location, in: geometry[plotFrame])
+                    })
+#endif
                     .gesture(
                         // minimumDistance 0 so a plain click still arrives; onEnded
                         // decides whether it was a click or a drag.
@@ -1069,13 +1059,15 @@ struct TDMSUnitChart: View {
                 Text(String(format: "Time: %.6f s", cursorX))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                ForEach(seriesList) { series in
-                    if let y = yValue(at: cursorX, in: series) {
+                // Read from the loaded samples, not the thinned-out points the chart
+                // draws, so narrow peaks are not missed and zooming changes nothing.
+                ForEach(channels) { channel in
+                    if let y = dataMap[channel.id]?.value(at: cursorX) {
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(series.color)
+                                .fill(channel.color)
                                 .frame(width: 8, height: 8)
-                            Text(series.name)
+                            Text(labels[channel.id] ?? channel.name)
                                 .font(.caption)
                             Spacer()
                             Text(String(format: "%.6f", y))
@@ -1219,6 +1211,52 @@ struct TDMSUnitChart: View {
         return low...high
     }
 }
+
+#if os(iOS)
+/// Reports where a finger or Pencil is, from the moment it touches until it lifts.
+///
+/// A trackpad or mouse press is deliberately not recognised: those pointers move the
+/// cursor by hovering, which leaves their drags free to zoom and pan.
+private struct TDMSCursorTouchGesture: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    let onMove: (CGPoint) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// Lets a pinch zoom the chart even though its first finger moved the cursor.
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            other is UIPinchGestureRecognizer
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0
+        recognizer.allowedTouchTypes = [UITouch.TouchType.direct, .pencil]
+            .map { NSNumber(value: $0.rawValue) }
+        recognizer.delegate = context.coordinator
+        recognizer.isEnabled = isEnabled
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        recognizer.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        // With a second finger down this is a pinch, and the midpoint is not a position.
+        guard recognizer.numberOfTouches == 1,
+              recognizer.state == .began || recognizer.state == .changed else { return }
+        onMove(context.converter.localLocation)
+    }
+}
+#endif
 
 enum TDMSDownsampler {
     /// Reduces point count via stride sampling for chart rendering performance.
