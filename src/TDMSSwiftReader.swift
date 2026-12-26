@@ -1161,6 +1161,9 @@ enum TDMSPath {
     /// Splits "/'Group'/'Channel'" into its parts, unescaping doubled quotes.
     /// Returns (nil, nil) for the file object, (group, nil) for a group.
     static func split(_ path: String) -> (String?, String?) {
+        // Without this the loop below reads "/" as a group with an empty name.
+        if path == "/" { return (nil, nil) }
+
         var parts: [String] = []
         let characters = Array(path)
         var i = 0
