@@ -96,4 +96,10 @@ One to ten per platform, PNG or JPEG.
 | Mac | 1280 × 800, 1440 × 900, 2560 × 1600 or 2880 × 1800 |
 | iPad 13-inch | 2064 × 2752 or 2752 × 2064 |
 
-The README images are 1280 × 900, so they can't be uploaded as they are.
+Ready to upload, in this order, all showing the bundled sample file:
+
+- `docs/app-store/mac/`: 1440 × 900
+- `docs/app-store/ipad/`: 2752 × 2064
+
+App Store Connect rejects images with an alpha channel, so flatten any replacements. The
+README images are 1280 × 900 and can't be uploaded as they are.

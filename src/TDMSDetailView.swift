@@ -105,6 +105,7 @@ struct TDMSReadWindowBar: View {
                     Image(systemName: "backward.end.fill")
                 }
                 .help("Jump to the start of the channel")
+                .accessibilityLabel("Jump to start")
                 .disabled(!hasData || viewModel.isLoading || viewModel.readStartIndex == 0)
 
                 TDMSWindowScrubber(
@@ -123,6 +124,7 @@ struct TDMSReadWindowBar: View {
                     Image(systemName: "forward.end.fill")
                 }
                 .help("Jump to the end of the channel")
+                .accessibilityLabel("Jump to end")
                 .disabled(!hasData || viewModel.isLoading || !viewModel.canNavigateForward)
             }
             .buttonStyle(.borderless)
@@ -216,6 +218,8 @@ struct TDMSReadWindowBar: View {
                     .disabled(!hasData)
             } label: {
                 Image(systemName: "chevron.up.chevron.down")
+                    // On the icon, not the menu: the Mac's borderless menu ignores it there.
+                    .accessibilityLabel("Common window sizes")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -247,6 +251,7 @@ struct TDMSReadWindowBar: View {
                 Image(systemName: "chevron.left")
             }
             .help("Previous chunk (⌘[)")
+            .accessibilityLabel("Previous chunk")
             .disabled(!viewModel.canNavigateBack || viewModel.isLoading)
             .keyboardShortcut("[", modifiers: .command)
 
@@ -256,6 +261,7 @@ struct TDMSReadWindowBar: View {
                 Image(systemName: "chevron.right")
             }
             .help("Next chunk (⌘])")
+            .accessibilityLabel("Next chunk")
             .disabled(!viewModel.canNavigateForward || viewModel.isLoading)
             .keyboardShortcut("]", modifiers: .command)
         }
@@ -379,6 +385,7 @@ struct TDMSAnalysisTabsView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("Close \(tab.title)")
                             }
                         }
                     }
@@ -391,6 +398,7 @@ struct TDMSAnalysisTabsView: View {
                 Image(systemName: "plus")
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("Add tab")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)

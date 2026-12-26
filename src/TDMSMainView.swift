@@ -6,8 +6,15 @@ struct TDMSMainView: View {
     @State private var isShowingAlert = false
     /// The metadata inspector is a pop-out trailing panel rather than a fixed third
     /// column, so it can be dismissed to give the table/graph the full width and
-    /// re-summoned from the toolbar. Persisted so the choice survives relaunch.
+    /// re-summoned from the toolbar.
+#if os(macOS)
+    /// Persisted so the choice survives relaunch.
     @AppStorage("inspectorPresented") private var showInspector = true
+#else
+    /// Set from the iPad's orientation (see `applyOrientationLayout`), so it starts hidden
+    /// rather than flashing up, or staying up, on a portrait launch.
+    @State private var showInspector = false
+#endif
     /// Keeps the Channels sidebar on screen. On iPad it is forced open so the channel
     /// list is always available rather than collapsing to an overlay.
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
