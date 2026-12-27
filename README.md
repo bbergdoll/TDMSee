@@ -47,7 +47,7 @@ Browse, plot and export your measurements without LabVIEW or DIAdem.</p>
 
 <table>
   <tr>
-    <td width="33%" valign="top"><img src=".github/assets/zoom.png" alt="Two temperature channels zoomed in to a few days of data"><br><b>Zoom into any detail</b><br>Drag a rectangle, click, scroll or pinch to zoom, and undo a step at a time.</td>
+    <td width="33%" valign="top"><img src=".github/assets/zoom.png" alt="Two temperature channels zoomed in to about a week of data"><br><b>Zoom into any detail</b><br>Drag a rectangle, click, scroll or pinch to zoom, and undo a step at a time.</td>
     <td width="33%" valign="top"><img src=".github/assets/table.png" alt="Two temperature channels side by side in the table view"><br><b>Table view</b><br>The stored values of every selected channel, side by side.</td>
     <td width="33%" valign="top"><img src=".github/assets/filter.png" alt="The channel list filtered to wind speed channels with the wildcard *Wind*"><br><b>Wildcard filter</b><br>Narrow hundreds of channels down to the ones you need.</td>
   </tr>
