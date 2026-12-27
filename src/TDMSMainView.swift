@@ -287,7 +287,9 @@ struct TDMSMainView: View {
             if viewModel.tdmsFile != nil {
                 TextField("Channel Filter (e.g. CAN*)", text: $viewModel.searchText)
                     .textFieldStyle(.roundedBorder)
-                    .frame(minWidth: 260)
+                    // Just wide enough for the prompt: the toolbar drops the field
+                    // altogether when it doesn't fit.
+                    .frame(minWidth: 200)
             }
         }
     }
