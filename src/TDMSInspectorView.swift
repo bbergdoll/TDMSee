@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TDMSInspectorView: View {
     @ObservedObject var viewModel: TDMSViewModel
+    @AppStorage(TDMSTimeZone.settingKey) private var timeZone = TDMSTimeZone.utc
     @State private var showFileProperties = false
     @State private var showChannelMetadata = true
 
@@ -12,7 +13,7 @@ struct TDMSInspectorView: View {
                     Section {
                         DisclosureGroup("File Properties", isExpanded: $showFileProperties) {
                             ForEach(file.properties) { property in
-                                DetailRow(label: property.name, value: property.value)
+                                DetailRow(label: property.name, value: property.text(in: timeZone), wraps: property.timestamp != nil)
                             }
                         }
                     }
@@ -64,7 +65,7 @@ struct TDMSInspectorView: View {
                                     if !channel.properties.isEmpty {
                                         Divider().padding(.vertical, 2)
                                         ForEach(channel.properties) { property in
-                                            DetailRow(label: property.name, value: property.value)
+                                            DetailRow(label: property.name, value: property.text(in: timeZone), wraps: property.timestamp != nil)
                                         }
                                     }
                                 }
@@ -84,6 +85,11 @@ struct TDMSInspectorView: View {
 struct DetailRow: View {
     let label: String
     let value: String
+    /// Shows all of the value on as many lines as it needs. For timestamps, whose UTC
+    /// offset comes last and would be cut off first.
+    var wraps = false
+    /// One line on the Mac, where the sidebar list style sets it.
+    @Environment(\.lineLimit) private var lineLimit
 
     var body: some View {
         HStack(alignment: .top) {
@@ -92,6 +98,7 @@ struct DetailRow: View {
             Spacer()
             Text(value)
                 .multilineTextAlignment(.trailing)
+                .lineLimit(wraps ? nil : lineLimit)
         }
         .font(.caption)
     }

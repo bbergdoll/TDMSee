@@ -39,6 +39,8 @@ To run the UI against synthetic data instead of a real file, build with the
 - `src/` SwiftUI app source
   - `TDMSSwiftReader.swift` the TDMS parser and index
   - `TDMSReader.swift` the reader protocol, its factory, and a mock reader for UI work
+  - `TDMSTime.swift` timestamps and their formatting, and how channels are placed in time
+    on the graph and grouped in the table
   - `TDMSViewModel.swift` file/channel state; the rest of `src/` is views
   - `PrivacyPolicy.md` the policy shown in the app; update its effective date when it changes
   - `SampleData/` the demo file behind **Open Sample File**
@@ -81,8 +83,13 @@ scaling.
 Not applied: NI scaling properties on regular (non-DAQmx) channels — raw stored values
 are shown.
 
-Timestamps are surfaced two ways: formatted `yyyy-MM-dd HH:mm:ss.SSS` in UTC for the
-table, and seconds since the Unix epoch as numeric values so they can be plotted.
+Timestamps are surfaced two ways: exact `TDMSTimestamp` values, and seconds since the Unix
+epoch as numeric values so they can be plotted. The exact ones are formatted, in UTC or
+local time, only when displayed, so changing the time zone reads nothing again.
+
+The graph places each channel by its `wf_start_time` and `wf_start_offset`, with zero at
+the earliest channel shown. A start time of zero, which LabVIEW writes when nobody set one,
+counts as none.
 
 ### Reader API
 

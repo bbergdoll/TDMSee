@@ -294,6 +294,12 @@ struct TDMSChannelRun {
     var totalValues: Int
 }
 
+/// A property as text, plus the exact time when it is a timestamp.
+struct TDMSPropertyValue {
+    let text: String
+    var timestamp: TDMSTimestamp? = nil
+}
+
 final class TDMSIndexedChannel {
     let path: String
     let groupName: String
@@ -301,7 +307,7 @@ final class TDMSIndexedChannel {
     /// This channel's key in every layout's `slots`.
     let slotKey: Int
     var dataType: UInt32 = TDMSFormat.tVoid
-    var properties: [String: String] = [:]
+    var properties: [String: TDMSPropertyValue] = [:]
     var runs: [TDMSChannelRun] = []
     var totalValues = 0
 
@@ -318,8 +324,8 @@ final class TDMSIndexedChannel {
 final class TDMSFileIndex {
     let file: TDMSMappedFile
     let url: URL
-    var fileProperties: [String: String] = [:]
-    var groupProperties: [String: [String: String]] = [:]
+    var fileProperties: [String: TDMSPropertyValue] = [:]
+    var groupProperties: [String: [String: TDMSPropertyValue]] = [:]
     var groupOrder: [String] = []
     var channels: [TDMSIndexedChannel] = []
     var channelIndexByPath: [String: Int] = [:]
@@ -728,27 +734,29 @@ final class TDMSIndexBuilder {
         return hash
     }
 
-    private static func readProperties(_ cursor: inout TDMSCursor) throws -> [String: String] {
+    private static func readProperties(_ cursor: inout TDMSCursor) throws -> [String: TDMSPropertyValue] {
         let count = Int(try cursor.readUInt32())
         guard count >= 0, count < 10_000_000 else { throw TDMSReaderError.corruptedData }
-        var properties: [String: String] = [:]
+        var properties: [String: TDMSPropertyValue] = [:]
         properties.reserveCapacity(count)
         for _ in 0..<count {
             let name = try cursor.readString()
             let type = try cursor.readUInt32()
-            properties[name] = try readPropertyValue(&cursor, type: type)
+            if type == TDMSFormat.tTimestamp {
+                let fraction = try cursor.readUInt64()
+                let time = TDMSTimestamp(seconds: try cursor.readInt64(), fraction: fraction)
+                properties[name] = TDMSPropertyValue(text: time.text(in: .utc), timestamp: time)
+            } else {
+                properties[name] = TDMSPropertyValue(text: try readPropertyText(&cursor, type: type))
+            }
         }
         return properties
     }
 
-    private static func readPropertyValue(_ cursor: inout TDMSCursor, type: UInt32) throws -> String {
+    private static func readPropertyText(_ cursor: inout TDMSCursor, type: UInt32) throws -> String {
         switch type {
         case TDMSFormat.tString:
             return try cursor.readString()
-        case TDMSFormat.tTimestamp:
-            let fraction = try cursor.readUInt64()
-            let seconds = try cursor.readInt64()
-            return TDMSTimestamp.format(seconds: seconds, fraction: fraction)
         case TDMSFormat.tInt8:
             return String(Int8(bitPattern: try cursor.readUInt8Value()))
         case TDMSFormat.tUInt8:
@@ -838,7 +846,7 @@ final class TDMSIndexBuilder {
 
     private static func register(
         path: String,
-        properties: [String: String],
+        properties: [String: TDMSPropertyValue],
         index: TDMSFileIndex,
         rawIndexByPath: inout [String: ObjectRawIndex]
     ) {
@@ -873,10 +881,10 @@ final class TDMSIndexBuilder {
         // DAQmx channels carry their linear scale in properties; fold it into the raw index.
         if var entry = rawIndexByPath[path], entry.isDAQmx {
             let props = index.channels[channelIndex].properties
-            if let slope = Double(props["NI_Scale[1]_Linear_Slope"] ?? props["NI_Scale[0]_Linear_Slope"] ?? "") {
+            if let slope = Double((props["NI_Scale[1]_Linear_Slope"] ?? props["NI_Scale[0]_Linear_Slope"])?.text ?? "") {
                 entry.scaleSlope = slope
-                entry.scaleIntercept = Double(props["NI_Scale[1]_Linear_Y_Intercept"]
-                                              ?? props["NI_Scale[0]_Linear_Y_Intercept"] ?? "") ?? 0
+                entry.scaleIntercept = Double((props["NI_Scale[1]_Linear_Y_Intercept"]
+                                               ?? props["NI_Scale[0]_Linear_Y_Intercept"])?.text ?? "") ?? 0
                 entry.isScaled = true
                 rawIndexByPath[path] = entry
             }
@@ -1204,56 +1212,6 @@ enum TDMSPath {
     }
 }
 
-// MARK: - Timestamps
-
-enum TDMSTimestamp {
-    /// Seconds since the Unix epoch for a TDMS timestamp (seconds since 1904-01-01 UTC
-    /// plus a 2^-64 fraction).
-    @inline(__always)
-    static func unixSeconds(seconds: Int64, fraction: UInt64) -> Double {
-        Double(seconds) + Double(fraction) * 0x1p-64 - TDMSFormat.epochOffset
-    }
-
-    /// "yyyy-MM-dd HH:mm:ss.SSS" in UTC, computed directly so that formatting a million
-    /// timestamps doesn't go through DateFormatter.
-    static func format(seconds: Int64, fraction: UInt64) -> String {
-        let total = Double(seconds) - TDMSFormat.epochOffset + Double(fraction) * 0x1p-64
-        guard total.isFinite, abs(total) < 1e15 else { return "" }
-        let whole = Int64(total.rounded(.down))
-        let milliseconds = Int((total - Double(whole)) * 1000).clampedMilliseconds
-        var days = whole / 86_400
-        var secondsOfDay = whole % 86_400
-        if secondsOfDay < 0 {
-            secondsOfDay += 86_400
-            days -= 1
-        }
-        let (year, month, day) = civilFromDays(days)
-        let hour = Int(secondsOfDay / 3600)
-        let minute = Int((secondsOfDay % 3600) / 60)
-        let second = Int(secondsOfDay % 60)
-        return String(format: "%04d-%02d-%02d %02d:%02d:%02d.%03d",
-                      year, month, day, hour, minute, second, milliseconds)
-    }
-
-    /// Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
-    private static func civilFromDays(_ days: Int64) -> (Int, Int, Int) {
-        let z = days + 719_468
-        let era = (z >= 0 ? z : z - 146_096) / 146_097
-        let dayOfEra = z - era * 146_097
-        let yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
-        let year = yearOfEra + era * 400
-        let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
-        let mp = (5 * dayOfYear + 2) / 153
-        let day = dayOfYear - (153 * mp + 2) / 5 + 1
-        let month = mp < 10 ? mp + 3 : mp - 9
-        return (Int(month <= 2 ? year + 1 : year), Int(month), Int(day))
-    }
-}
-
-private extension Int {
-    var clampedMilliseconds: Int { Swift.max(0, Swift.min(999, self)) }
-}
-
 // MARK: - Reader
 
 /// `TDMSReader` backed by the index above. Metadata is parsed once per file; every
@@ -1374,9 +1332,12 @@ final class SwiftTDMSReader: TDMSReader {
                 name: channel.name,
                 dataType: Self.mapDataType(channel.dataType),
                 unit: Self.resolvedUnit(from: channel.properties),
-                description: channel.properties["description"].flatMap { $0.isEmpty ? nil : $0 },
+                description: channel.properties["description"].flatMap { $0.text.isEmpty ? nil : $0.text },
                 properties: Self.mapProperties(channel.properties),
                 sampleRate: Self.extractSampleRate(from: channel.properties),
+                startTime: channel.properties["wf_start_time"]?.timestamp.flatMap { $0.isUnset ? nil : $0 },
+                startOffset: channel.properties["wf_start_offset"]
+                    .flatMap { Double($0.text) }.flatMap { $0.isFinite ? $0 : nil } ?? 0,
                 dataCount: total.count,
                 dataCountIsEstimated: total.isEstimate,
                 color: TDMSColorPalette.colors[colorIndex % TDMSColorPalette.colors.count]
@@ -1439,12 +1400,13 @@ final class SwiftTDMSReader: TDMSReader {
                 return TDMSChannelData(channelID: channelID, values: [], stringValues: nil, times: nil)
             }
 
-            let isString = channel.dataType == TDMSFormat.tString
-            let isTimestamp = channel.dataType == TDMSFormat.tTimestamp
             var values = [Double](repeating: 0, count: available)
             var strings: [String] = []
-            if isString || isTimestamp {
+            var timestamps: [TDMSTimestamp] = []
+            if channel.dataType == TDMSFormat.tString {
                 strings.reserveCapacity(available)
+            } else if channel.dataType == TDMSFormat.tTimestamp {
+                timestamps.reserveCapacity(available)
             }
 
             var written = 0
@@ -1457,6 +1419,7 @@ final class SwiftTDMSReader: TDMSReader {
                     destination: destination,
                     written: &written,
                     strings: &strings,
+                    timestamps: &timestamps,
                     progress: progress
                 )
             }
@@ -1470,6 +1433,7 @@ final class SwiftTDMSReader: TDMSReader {
                 channelID: channelID,
                 values: values,
                 stringValues: strings.isEmpty ? nil : strings,
+                timestamps: timestamps.isEmpty ? nil : timestamps,
                 times: times
             )
         }
@@ -1485,6 +1449,7 @@ final class SwiftTDMSReader: TDMSReader {
         destination: UnsafeMutableBufferPointer<Double>,
         written: inout Int,
         strings: inout [String],
+        timestamps: inout [TDMSTimestamp],
         progress: (Double) -> Void
     ) {
         let end = start + count
@@ -1529,6 +1494,7 @@ final class SwiftTDMSReader: TDMSReader {
                                     destination: destination,
                                     written: &written,
                                     strings: &strings,
+                                    timestamps: &timestamps,
                                     valuesPerChunk: run.valuesPerChunk)
                         let fraction = Double(written) / Double(count)
                         if fraction - lastReported >= 0.02 {
@@ -1575,6 +1541,7 @@ final class SwiftTDMSReader: TDMSReader {
         destination: UnsafeMutableBufferPointer<Double>,
         written: inout Int,
         strings: inout [String],
+        timestamps: inout [TDMSTimestamp],
         valuesPerChunk: Int
     ) {
         let count = high - low
@@ -1678,8 +1645,9 @@ final class SwiftTDMSReader: TDMSReader {
                 let rawSeconds = TDMSLoad.uint64(source, i * stride + 8)
                 let fraction = slot.bigEndian ? rawFraction.bigEndian : rawFraction.littleEndian
                 let seconds = Int64(bitPattern: slot.bigEndian ? rawSeconds.bigEndian : rawSeconds.littleEndian)
-                target[i] = TDMSTimestamp.unixSeconds(seconds: seconds, fraction: fraction)
-                strings.append(TDMSTimestamp.format(seconds: seconds, fraction: fraction))
+                let time = TDMSTimestamp(seconds: seconds, fraction: fraction)
+                target[i] = time.unixSeconds
+                timestamps.append(time)
             }
         case TDMSFormat.tComplex64:
             for i in 0..<count {                        // real part only
@@ -1745,9 +1713,9 @@ final class SwiftTDMSReader: TDMSReader {
 
     // MARK: model mapping
 
-    private static func mapProperties(_ dictionary: [String: String]) -> [TDMSProperty] {
+    private static func mapProperties(_ dictionary: [String: TDMSPropertyValue]) -> [TDMSProperty] {
         dictionary
-            .map { TDMSProperty(id: UUID(), name: $0.key, value: $0.value) }
+            .map { TDMSProperty(id: UUID(), name: $0.key, value: $0.value.text, timestamp: $0.value.timestamp) }
             .sorted { $0.name.lowercased() < $1.name.lowercased() }
     }
 
@@ -1771,21 +1739,21 @@ final class SwiftTDMSReader: TDMSReader {
         }
     }
 
-    private static func resolvedUnit(from properties: [String: String]) -> String? {
+    private static func resolvedUnit(from properties: [String: TDMSPropertyValue]) -> String? {
         for key in ["unit_string", "Units", "units", "Unit", "unit"] {
-            if let value = properties[key], !value.isEmpty {
+            if let value = properties[key]?.text, !value.isEmpty {
                 return value
             }
         }
         return nil
     }
 
-    private static func extractSampleRate(from properties: [String: String]) -> Double? {
-        if let increment = properties["wf_increment"].flatMap(Double.init), increment != 0 {
+    private static func extractSampleRate(from properties: [String: TDMSPropertyValue]) -> Double? {
+        if let increment = (properties["wf_increment"]?.text).flatMap(Double.init), increment != 0 {
             return 1.0 / increment
         }
         for key in ["SampleRate", "sample_rate", "sampling_rate", "SamplingRate"] {
-            if let rate = properties[key].flatMap(Double.init) {
+            if let rate = (properties[key]?.text).flatMap(Double.init) {
                 return rate
             }
         }

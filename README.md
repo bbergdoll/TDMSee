@@ -103,6 +103,31 @@ TDMSee shows one part of a channel at a time. The bar along the bottom controls 
   across the plot to move it; pinch still zooms, and turning it off brings back drag-to-zoom.
 - **Chart Style** draws lines, points or both.
 
+Channels line up by when they were recorded, using the start time and offset stored in
+the file. Zero is the start of the earliest channel shown. The legend marks a channel that
+can't be lined up with the others because the file has no start time or sample rate for it.
+
+</details>
+
+<details>
+<summary><b>Showing times in the table</b></summary>
+
+Click **Index** at the top of the table's first column to show each row's time instead. On
+the Mac, **View › Table Rows** has the same choice.
+
+- **Elapsed Time (s)** is the same time as on the graph, with zero at the start of the
+  earliest channel shown.
+- **Date and Time** is when the sample was taken, in the time zone chosen in the toolbar.
+  The file has to store a start time for this.
+
+A row is the same sample number in every channel. Channels with different sample rates or
+start times took that sample at different times, so the table puts channels that match side
+by side, each group with its own time column. To see what channels did at the same moment,
+use the graph.
+
+A group whose channels have no start time shows elapsed time, and one with no sample rate
+shows the index. CSV export always writes the index.
+
 </details>
 
 <details>
@@ -147,8 +172,13 @@ data is applied. Other channels show the values as stored, without NI scaling pr
 <details>
 <summary><b>What time zone are timestamps in?</b></summary>
 
-UTC, shown as `yyyy-MM-dd HH:mm:ss.SSS`. In the graph they're plotted as seconds since
-1970.
+UTC by default, shown as `yyyy-MM-dd HH:mm:ss.SSS`. To see them in your device's time zone,
+choose **Local Time** from the clock menu in the toolbar. Local times end in their UTC
+offset, such as `-05:00`. The choice also applies to CSV export. In the graph, timestamp
+channels are plotted as seconds since 1970.
+
+TDMS files store times in UTC and don't record the time zone they were made in, so TDMSee
+can't show that one.
 
 </details>
 

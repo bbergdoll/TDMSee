@@ -52,6 +52,9 @@ struct TDMSeeApp: App {
     @AppStorage(TDMSChartSettings.chartStyleKey)   private var chartStyleRawValue     = TDMSChartStyle.line.rawValue
     @AppStorage(TDMSChartSettings.chartToolKey)    private var chartToolRawValue      = TDMSChartTool.zoom.rawValue
 
+    @AppStorage(TDMSRowLabel.settingKey)           private var tableRowLabel          = TDMSRowLabel.index
+    @AppStorage(TDMSTimeZone.settingKey)           private var timeZone               = TDMSTimeZone.utc
+
     var body: some Scene {
         WindowGroup {
             ContentView(viewModel: viewModel)
@@ -174,6 +177,21 @@ struct TDMSeeApp: App {
                     Text("X and Y").tag(TDMSChartZoomMode.xAndY.rawValue)
                 }
                 .disabled(viewModel.viewMode != .graph)
+
+                Divider()
+
+                Picker("Table Rows", selection: $tableRowLabel) {
+                    ForEach(TDMSRowLabel.allCases, id: \.self) { rowLabel in
+                        Text(rowLabel.label).tag(rowLabel)
+                    }
+                }
+                .disabled(viewModel.viewMode != .table)
+
+                Picker("Time Zone", selection: $timeZone) {
+                    ForEach(TDMSTimeZone.allCases, id: \.self) { zone in
+                        Text(zone.label).tag(zone)
+                    }
+                }
             }
 
         }

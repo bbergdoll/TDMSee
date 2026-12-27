@@ -2,9 +2,12 @@ import SwiftUI
 
 struct TDMSTableView: View {
     @ObservedObject var viewModel: TDMSViewModel
+    @AppStorage(TDMSRowLabel.settingKey) private var rowLabel = TDMSRowLabel.index
+    @AppStorage(TDMSTimeZone.settingKey) private var timeZone = TDMSTimeZone.utc
 
-    private var rowCount: Int {
-        viewModel.filteredSelectedChannels
+    /// The number of loaded samples in the longest of `channels`.
+    private func rowCount(of channels: [TDMSChannel]) -> Int {
+        channels
             .compactMap { channel in
                 guard let data = viewModel.channelData[channel.id] else { return nil }
                 let stringCount = data.stringValues?.count ?? 0
@@ -15,6 +18,9 @@ struct TDMSTableView: View {
 
     var body: some View {
         let channels = viewModel.filteredSelectedChannels
+        let groups = TDMSColumnGroup.groups(for: channels, labelledBy: rowLabel)
+        let groupRowCounts = groups.map { rowCount(of: $0.channels) }
+        let rowCount = groupRowCounts.max() ?? 0
         let dataMap = viewModel.channelData
 
         // Header and rows share ONE horizontal scroll view, so they cannot drift apart:
@@ -28,7 +34,8 @@ struct TDMSTableView: View {
         // sidebar past its minimum.
         ScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: 0) {
-                TDMSTableHeader(channels: channels, groupNames: groupNames(for: channels))
+                TDMSTableHeader(groups: groups, groupNames: groupNames(for: channels),
+                                timeZone: timeZone, rowLabel: $rowLabel)
                     .glassEffect(in: Rectangle())
                 Divider()
 
@@ -39,7 +46,7 @@ struct TDMSTableView: View {
                 ScrollView(.vertical) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(0..<rowCount, id: \.self) { index in
-                            makeRow(index: index, channels: channels, dataMap: dataMap)
+                            makeRow(index: index, groups: groups, groupRowCounts: groupRowCounts, dataMap: dataMap)
                         }
                     }
                     // `ForEach` over a range is documented as being for *constant* data:
@@ -48,7 +55,7 @@ struct TDMSTableView: View {
                     // previous selection on screen next to rows from the new one.
                     // Re-identifying the list whenever its shape changes forces a clean
                     // rebuild.
-                    .id(layoutIdentity(channels: channels, rowCount: rowCount))
+                    .id(layoutIdentity(groups: groups, rowCount: rowCount))
                 }
                 // Anchor short content at the top so a single-row channel doesn't
                 // appear at the bottom of the scroll area (macOS NSScrollView default).
@@ -68,98 +75,192 @@ struct TDMSTableView: View {
         return names
     }
 
-    /// Identifies the *shape* of the table — how many rows, and which columns.
-    private func layoutIdentity(channels: [TDMSChannel], rowCount: Int) -> Int {
+    /// Identifies the *shape* of the table — how many rows, which columns, and what the
+    /// rows are labelled with.
+    private func layoutIdentity(groups: [TDMSColumnGroup], rowCount: Int) -> Int {
         var hasher = Hasher()
         hasher.combine(rowCount)
-        for channel in channels {
-            hasher.combine(channel.id)
+        hasher.combine(timeZone)
+        for group in groups {
+            hasher.combine(group.times)
+            for channel in group.channels {
+                hasher.combine(channel.id)
+            }
         }
         return hasher.finalize()
     }
 
-    private func makeRow(index: Int, channels: [TDMSChannel], dataMap: [UUID: TDMSChannelData]) -> TDMSTableRow {
-        let absoluteIndex = viewModel.readStartIndex + index
-        var values: [String] = [String(absoluteIndex)]
-        values.reserveCapacity(channels.count + 1)
-        for channel in channels {
-            if let series = dataMap[channel.id] {
-                if channel.dataType == .string, let strings = series.stringValues, index < strings.count {
-                    values.append(strings[index])
-                } else if index < series.values.count {
-                    values.append(String(format: "%.6f", series.values[index]))
-                } else {
-                    values.append("")
+    private func makeRow(
+        index: Int,
+        groups: [TDMSColumnGroup],
+        groupRowCounts: [Int],
+        dataMap: [UUID: TDMSChannelData]
+    ) -> TDMSTableRow {
+        var cells: [TDMSTableRow.Cell] = []
+        for (group, groupRowCount) in zip(groups, groupRowCounts) {
+            // Each group's labels stop with its longest channel.
+            cells.append(.init(
+                text: index < groupRowCount
+                    ? group.times.text(forSample: viewModel.readStartIndex + index, in: timeZone)
+                    : "",
+                width: TDMSTableColumn.width(of: group.times.kind, in: timeZone),
+                isRowLabel: true
+            ))
+            for channel in group.channels {
+                var text = ""
+                if let series = dataMap[channel.id] {
+                    if let seriesText = series.text(at: index, in: timeZone) {
+                        text = seriesText
+                    } else if index < series.values.count {
+                        text = String(format: "%.6f", series.values[index])
+                    }
                 }
-            } else {
-                values.append("")
+                cells.append(.init(text: text,
+                                   width: TDMSTableColumn.width(of: channel, in: timeZone),
+                                   isRowLabel: false))
             }
         }
-        return TDMSTableRow(values: values, channels: channels)
+        // With several label columns, tell them apart from the values around them.
+        return TDMSTableRow(cells: cells, dimsRowLabels: groups.count > 1)
+    }
+}
+
+/// Column widths, not counting the padding. Shared by the header and the rows, which have
+/// to agree.
+enum TDMSTableColumn {
+    static func width(of rowLabel: TDMSRowLabel, in zone: TDMSTimeZone) -> CGFloat {
+        switch rowLabel {
+        case .index:       return 80
+        case .elapsedTime: return 120
+        // Local times end in their UTC offset.
+        case .dateTime:    return zone == .local ? 230 : 185
+        }
+    }
+
+    static func width(of channel: TDMSChannel, in zone: TDMSTimeZone) -> CGFloat {
+        channel.dataType == .timestamp && zone == .local ? 210 : 160
     }
 }
 
 struct TDMSTableHeader: View {
-    let channels: [TDMSChannel]
+    let groups: [TDMSColumnGroup]
     var groupNames: [UUID: String] = [:]
+    let timeZone: TDMSTimeZone
+    @Binding var rowLabel: TDMSRowLabel
 
     var body: some View {
         HStack(spacing: 0) {
-            Text("Index")
-                .font(.caption)
-                .frame(width: 80, alignment: .leading)
-                .padding(.horizontal, 8)
+            ForEach(groups.indices, id: \.self) { index in
+                rowLabelHeader(for: groups[index])
 
-            ForEach(channels) { channel in
-                VStack(alignment: .leading, spacing: 2) {
-                    // Group above the channel name, styled like the unit line so the
-                    // channel name stays the prominent label. A blank placeholder keeps
-                    // every header the same height, as with the unit below.
-                    Text(groupNames[channel.id] ?? " ")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(channel.name)
-                        .font(.caption)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    // A blank placeholder where there is no unit: without it a unitless
-                    // channel's header is one line shorter than its neighbours, and its
-                    // colour block visibly fails to fill the row.
-                    Text(channel.unit ?? " ")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                ForEach(groups[index].channels) { channel in
+                    channelHeader(for: channel)
                 }
-                .frame(width: 160, alignment: .leading)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                // Stretch to the tallest header so every colour block is the same size.
-                .frame(maxHeight: .infinity, alignment: .topLeading)
-                .background(channel.color.opacity(0.12))
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, 6)
     }
+
+    /// Says what the row labels are, and offers the alternatives.
+    private func rowLabelHeader(for group: TDMSColumnGroup) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Menu {
+                rowLabelChoices
+            } label: {
+                Text(group.times.kind.label)
+                    .font(.caption)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Show each row's index or time")
+
+            if let rate = group.rate {
+                Text(String(format: "%.2f Hz", rate))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if let note = group.note {
+                Text(note)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(width: TDMSTableColumn.width(of: group.times.kind, in: timeZone), alignment: .leading)
+        .padding(.horizontal, 8)
+    }
+
+    /// The kinds of row label, with a check mark on the one in use, and why any of them
+    /// is unavailable.
+    @ViewBuilder
+    private var rowLabelChoices: some View {
+        let channels = groups.flatMap(\.channels)
+        let shown = rowLabel.available(for: channels)
+        ForEach(TDMSRowLabel.allCases, id: \.self) { choice in
+            Toggle(choice.label, isOn: Binding(
+                get: { shown == choice },
+                set: { if $0 { rowLabel = choice } }
+            ))
+            .disabled(choice.available(for: channels) != choice)
+        }
+        if TDMSRowLabel.elapsedTime.available(for: channels) != .elapsedTime {
+            Text("The channels shown have no sample rate.")
+        } else if TDMSRowLabel.dateTime.available(for: channels) != .dateTime {
+            Text("The channels shown have no start time.")
+        }
+    }
+
+    private func channelHeader(for channel: TDMSChannel) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            // Group above the channel name, styled like the unit line so the
+            // channel name stays the prominent label. A blank placeholder keeps
+            // every header the same height, as with the unit below.
+            Text(groupNames[channel.id] ?? " ")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Text(channel.name)
+                .font(.caption)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            // A blank placeholder where there is no unit: without it a unitless
+            // channel's header is one line shorter than its neighbours, and its
+            // colour block visibly fails to fill the row.
+            Text(channel.unit ?? " ")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(width: TDMSTableColumn.width(of: channel, in: timeZone), alignment: .leading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        // Stretch to the tallest header so every colour block is the same size.
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(channel.color.opacity(0.12))
+    }
 }
 
 struct TDMSTableRow: View {
-    let values: [String]
-    let channels: [TDMSChannel]
+    struct Cell {
+        let text: String
+        let width: CGFloat
+        let isRowLabel: Bool
+    }
+
+    let cells: [Cell]
+    let dimsRowLabels: Bool
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(values.first ?? "")
-                .font(.caption)
-                .frame(width: 80, alignment: .leading)
-                .padding(.horizontal, 8)
-
-            ForEach(Array(values.dropFirst()).indices, id: \.self) { index in
-                Text(values[index + 1])
+            ForEach(cells.indices, id: \.self) { index in
+                let cell = cells[index]
+                Text(cell.text)
                     .font(.caption)
-                    .frame(width: 160, alignment: .leading)
+                    .foregroundStyle(cell.isRowLabel && dimsRowLabels ? .secondary : .primary)
+                    .frame(width: cell.width, alignment: .leading)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
             }
