@@ -12,6 +12,10 @@ struct TDMSChartView: View {
 
     var body: some View {
         let channels = viewModel.filteredSelectedChannels
+        // Placed among all of them, so nothing shifts as the rest finish loading.
+        let placements = Dictionary(
+            uniqueKeysWithValues: zip(channels.map(\.id), TDMSPlacement.placements(for: channels))
+        )
         let unitTitle: String = {
             let units = Set(channels.map { $0.unit ?? "Unitless" })
             if units.count == 1, let only = units.first { return only }
@@ -22,7 +26,8 @@ struct TDMSChartView: View {
             TDMSUnitChart(
                 unit: unitTitle,
                 channels: channels,
-                labels: chartLabels(for: channels),
+                labels: chartLabels(for: channels, placements: placements),
+                placements: placements,
                 dataMap: viewModel.channelData,
                 cursorX: $cursorX
             )
@@ -35,8 +40,9 @@ struct TDMSChartView: View {
     ///
     /// A channel name is only unique within its group, so two groups can each offer a
     /// CANWaveformHigh. Those are qualified with the group name; everything else keeps
-    /// its plain name so the common case stays readable.
-    private func chartLabels(for channels: [TDMSChannel]) -> [UUID: String] {
+    /// its plain name so the common case stays readable. A channel that can't be lined up
+    /// with the others says why.
+    private func chartLabels(for channels: [TDMSChannel], placements: [UUID: TDMSPlacement]) -> [UUID: String] {
         var counts: [String: Int] = [:]
         for channel in channels {
             counts[channel.name, default: 0] += 1
@@ -50,6 +56,9 @@ struct TDMSChartView: View {
             } else {
                 labels[channel.id] = channel.name
             }
+            if let note = placements[channel.id]?.note {
+                labels[channel.id]? += " (\(note))"
+            }
         }
         return labels
     }
@@ -60,11 +69,17 @@ struct TDMSUnitChart: View {
     let channels: [TDMSChannel]
     /// Channel id -> legend label, group-qualified where names repeat.
     let labels: [UUID: String]
+    /// Channel id -> where it starts on the x-axis.
+    let placements: [UUID: TDMSPlacement]
     let dataMap: [UUID: TDMSChannelData]
     @Binding var cursorX: Double?
     @State private var visibleXLength: Double?
     @State private var visibleYDomain: ClosedRange<Double>?
     @State private var scrollX: Double = 0
+    /// The data's extent when the viewport was last matched to it, to tell a view of
+    /// everything from one that was zoomed.
+    @State private var syncedX: ClosedRange<Double>?
+    @State private var syncedY: ClosedRange<Double>?
     @AppStorage(TDMSChartSettings.cursorEnabledKey) private var cursorModeEnabled = false
     @AppStorage(TDMSChartSettings.zoomModeKey)     private var zoomModeRawValue  = TDMSChartZoomMode.xAndY.rawValue
     @AppStorage(TDMSChartSettings.chartStyleKey)   private var chartStyleRawValue = TDMSChartStyle.line.rawValue
@@ -103,7 +118,8 @@ struct TDMSUnitChart: View {
 
     /// Share of the data's y-range left clear above and below it in the default view.
     private static let yHeadroomFraction = 0.05
-    /// Smallest visible share of the data's extent, the limit of zooming in.
+    /// Smallest visible share of the data's extent, the limit of zooming in. Along x it
+    /// is a share of the shortest channel; see `leastXLength`.
     private static let minZoomFraction = 0.005
     /// Zoom factor of one click with the Zoom tool.
     private static let clickZoom = 2.0
@@ -186,10 +202,11 @@ struct TDMSUnitChart: View {
             guard count > 0 else { continue }
 
             let hasTimes = data.times != nil && data.times!.count == count
+            let offset = offset(of: channel)
 
             // Determine full data x-extent for this channel.
-            let dataMin: Double = hasTimes ? (data.times!.first ?? 0.0) : 0.0
-            let dataMax: Double = hasTimes ? (data.times!.last ?? Double(count - 1)) : Double(count - 1)
+            let dataMin: Double = offset + (hasTimes ? (data.times!.first ?? 0.0) : 0.0)
+            let dataMax: Double = offset + (hasTimes ? (data.times!.last ?? Double(count - 1)) : Double(count - 1))
             let dataLen = dataMax - dataMin
 
             // Determine the filter window. When fully zoomed out (visibleXLength ≈ dataLen)
@@ -213,7 +230,7 @@ struct TDMSUnitChart: View {
             filteredY.reserveCapacity(min(count, maxPoints * 2))
 
             for i in 0..<count {
-                let x: Double = hasTimes ? data.times![i] : Double(i)
+                let x: Double = offset + (hasTimes ? data.times![i] : Double(i))
                 if x >= filterMin && x <= filterMax {
                     filteredX.append(x)
                     filteredY.append(data.values[i])
@@ -268,21 +285,42 @@ struct TDMSUnitChart: View {
         }
     }
 
+    /// Seconds from the axis's zero to the start of a channel.
+    private func offset(of channel: TDMSChannel) -> Double {
+        placements[channel.id]?.offset ?? 0
+    }
+
+    /// Where a channel's loaded samples begin and end on the x-axis.
+    private func xExtent(of channel: TDMSChannel) -> ClosedRange<Double>? {
+        guard let data = dataMap[channel.id], !data.values.isEmpty else { return nil }
+        let count = data.values.count
+        let offset = offset(of: channel)
+        if let times = data.times, times.count == count, times[count - 1] >= times[0] {
+            return (offset + times[0])...(offset + times[count - 1])
+        }
+        return offset...(offset + Double(count - 1))
+    }
+
+    /// The least that zooming along x can show. Channels recorded far apart make the full
+    /// extent mostly gap, so this goes by the shortest channel instead.
+    private func leastXLength(in domain: XDomain) -> Double {
+        let shortest = channels
+            .compactMap { xExtent(of: $0) }
+            .map { $0.upperBound - $0.lowerBound }
+            .filter { $0 > 0 }
+            .min() ?? domain.length
+        return Swift.min(shortest, domain.length) * Self.minZoomFraction
+    }
+
     /// Computes the full x-domain directly from raw channel data (not from the downsampled series).
     /// This ensures the domain does not shrink when zoomed in.
     private func fullXDomain() -> XDomain? {
         var minValue = Double.greatestFiniteMagnitude
         var maxValue = -Double.greatestFiniteMagnitude
         for channel in channels {
-            guard let data = dataMap[channel.id], !data.values.isEmpty else { continue }
-            let count = data.values.count
-            if let times = data.times, times.count == count, !times.isEmpty {
-                minValue = min(minValue, times.first!)
-                maxValue = max(maxValue, times.last!)
-            } else {
-                minValue = min(minValue, 0.0)
-                maxValue = max(maxValue, Double(count - 1))
-            }
+            guard let extent = xExtent(of: channel) else { continue }
+            minValue = min(minValue, extent.lowerBound)
+            maxValue = max(maxValue, extent.upperBound)
         }
         guard minValue.isFinite, maxValue.isFinite, maxValue > minValue else { return nil }
         return XDomain(min: minValue, max: maxValue, length: maxValue - minValue)
@@ -355,7 +393,7 @@ struct TDMSUnitChart: View {
         let lower = Swift.min(a, b)
         let upper = Swift.max(a, b)
         // Refuse to zoom past the resolution the reader can supply.
-        let minLength = xDomain.length * Self.minZoomFraction
+        let minLength = leastXLength(in: xDomain)
         visibleXLength = Swift.min(Swift.max(upper - lower, minLength), xDomain.length)
         scrollX = lower
         clampScrollX(to: xDomain)
@@ -407,7 +445,7 @@ struct TDMSUnitChart: View {
         let vx = visibleXRange
         let currentX = vx.upperBound - vx.lowerBound
         let anchorX = vx.lowerBound + fx * currentX
-        let length = min(max(currentX / factor, xDomain.length * Self.minZoomFraction), xDomain.length)
+        let length = min(max(currentX / factor, leastXLength(in: xDomain)), xDomain.length)
         visibleXLength = length
         scrollX = anchorX - fx * length
         clampScrollX(to: xDomain)
@@ -835,6 +873,7 @@ struct TDMSUnitChart: View {
             syncVisibleDomain()
         }
         .onChange(of: domain?.range) {
+            syncVisibleDomain()
             clearCursorOutsideData()
         }
         .onChange(of: seriesIdentity) {
@@ -1062,7 +1101,7 @@ struct TDMSUnitChart: View {
                 // Read from the loaded samples, not the thinned-out points the chart
                 // draws, so narrow peaks are not missed and zooming changes nothing.
                 ForEach(channels) { channel in
-                    if let y = dataMap[channel.id]?.value(at: cursorX) {
+                    if let y = dataMap[channel.id]?.value(at: cursorX - offset(of: channel)) {
                         HStack(spacing: 6) {
                             Circle()
                                 .fill(channel.color)
@@ -1081,8 +1120,13 @@ struct TDMSUnitChart: View {
         }
     }
 
-    /// Initializes and clamps visible chart domains after data/series changes.
+    /// Initializes and clamps visible chart domains after data/series changes. A view of
+    /// everything keeps showing everything as more channels finish loading.
     private func syncVisibleDomain() {
+        let (lastX, lastY) = (syncedX, syncedY)
+        rememberExtent()
+        if let lastX, showsAll(of: lastX) { visibleXLength = nil }
+        if lastY != nil, visibleYDomain == lastY { visibleYDomain = nil }
         guard let domain else {
             visibleXLength = nil
             visibleYDomain = nil
@@ -1105,6 +1149,19 @@ struct TDMSUnitChart: View {
             visibleYDomain = nil
         }
         clampScrollX(to: domain)
+    }
+
+    private func rememberExtent() {
+        syncedX = domain?.range
+        syncedY = yDomain?.range
+    }
+
+    /// Whether the viewport spans the whole of `extent`, give or take rounding.
+    private func showsAll(of extent: ClosedRange<Double>) -> Bool {
+        guard let visibleXLength else { return true }
+        let length = extent.upperBound - extent.lowerBound
+        let tolerance = length * 1e-9
+        return visibleXLength >= length - tolerance && abs(scrollX - extent.lowerBound) <= tolerance
     }
 
     /// Keeps the visible x-window fully inside available data bounds.
@@ -1145,6 +1202,7 @@ struct TDMSUnitChart: View {
     /// Resets chart viewport when selected series identity changes.
     private func resetDomainsForCurrentSeries() {
         clearUndo()
+        rememberExtent()
         guard let xDomain = domain else {
             visibleXLength = nil
             visibleYDomain = nil
@@ -1194,7 +1252,9 @@ struct TDMSUnitChart: View {
         }
 
         let fallbackSpan = max(fallback.upperBound - fallback.lowerBound, 1e-9)
-        let minSpan = max(fallbackSpan * 1e-9, 1e-12)
+        // Small next to the span, because channels recorded far apart make for a long one,
+        // but always something a Double can tell apart at this distance from zero.
+        let minSpan = max(fallbackSpan * 1e-12, max(abs(low), abs(high)).ulp * 4, 1e-12)
         let span = high - low
         if !span.isFinite {
             return fallback

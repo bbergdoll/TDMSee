@@ -6,7 +6,8 @@
 Writes src/SampleData/TDMSee Sample.tdms. Unlike make_test_tdms.py, which builds an
 edge-case file for checking the reader, this one is meant to look like a real
 measurement: a motor run-up with speed, vibration, current and temperature, plus a
-slower environment log. It stays small (well under 1 MB) because it is bundled into
+slower environment log, a brake recording that starts partway through, and the times of
+the run's events. It stays small (well under 1 MB) because it is bundled into
 the app. The output is deterministic, so rerunning it gives an identical file.
 """
 import datetime
@@ -14,7 +15,7 @@ import math
 import os
 import random
 
-from make_test_tdms import F64, NO_RAW_DATA, TOC_META, TOC_NEW_OBJ_LIST, TOC_RAW, Writer, path, prop, segment
+from make_test_tdms import F64, NO_RAW_DATA, TOC_META, TOC_NEW_OBJ_LIST, TOC_RAW, TS, Writer, path, prop, segment
 
 START = datetime.datetime(2026, 3, 14, 9, 30, 0, tzinfo=datetime.timezone.utc)
 OUT = os.path.join(os.path.dirname(__file__), '..', 'src', 'SampleData', 'TDMSee Sample.tdms')
@@ -25,12 +26,12 @@ def build():
     w = Writer('<')
     objs, raw = [], b''
 
-    def add_channel(group, name, vals, rate, unit, description):
+    def add_channel(group, name, vals, rate, unit, description, start=START):
         nonlocal raw
         objs.append((path(group, name), w.raw_index(F64, len(vals)), [
             prop('unit_string', unit),
             prop('description', description),
-            prop('wf_start_time', START),
+            prop('wf_start_time', start),
             prop('wf_increment', 1 / rate),
             prop('wf_start_offset', 0.0),
             prop('wf_samples', len(vals)),
@@ -88,6 +89,30 @@ def build():
                 rate, '°C', 'Air temperature in the test cell.')
     add_channel(g, 'Relative Humidity', [41.0 - 0.02 * i + rng.gauss(0, 0.1) for i in range(n)],
                 rate, '%', 'Relative humidity in the test cell.')
+
+    # Brake, 500 Hz for the last 3 s: triggered when the ramp down begins, so it only
+    # lines up with the speed if its own start time is used.
+    g = 'Brake'
+    objs.append((path(g), NO_RAW_DATA, [
+        prop('description', 'Recording triggered when braking begins, 9 s into the run.'),
+    ]))
+    rate, n, delay = 500.0, 1_500, 9.0
+
+    def pressure_at(t):  # t from the start of braking, which lasts 2 s
+        applied = 600.0 * (1 - math.exp(-t / 0.15))
+        return applied if t < 2 else 600.0 * math.exp(-(t - 2) / 0.1)
+
+    add_channel(g, 'Brake Pressure', [pressure_at(i / rate) + rng.gauss(0, 4) for i in range(n)],
+                rate, 'kPa', 'Brake line pressure.', start=START + datetime.timedelta(seconds=delay))
+
+    # When each stage of the run began, as timestamps.
+    g = 'Events'
+    events = [START + datetime.timedelta(seconds=t) for t in (0, 1, 5, 9, 11, 12)]
+    objs.append((path(g), NO_RAW_DATA, [prop('description', 'Times at which the run changed stage.')]))
+    objs.append((path(g, 'Event Time'), w.raw_index(TS, len(events)), [
+        prop('description', 'Start, ramp up, full speed, braking, idle, end.'),
+    ]))
+    raw += w.values(TS, events)
 
     return segment('<', TOC_META | TOC_NEW_OBJ_LIST | TOC_RAW, objs, raw)
 

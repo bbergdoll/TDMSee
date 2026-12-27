@@ -29,17 +29,32 @@ struct TDMSChannel: Identifiable, Hashable, @unchecked Sendable {
     let description: String?
     let properties: [TDMSProperty]
     let sampleRate: Double?
+    /// `wf_start_time`, when the file has one that was filled in.
+    var startTime: TDMSTimestamp? = nil
+    /// `wf_start_offset`: seconds from the start time to the first sample.
+    var startOffset: Double = 0
     let dataCount: Int
     /// True while `dataCount` is extrapolated from the part of the file indexed so far;
     /// it becomes exact once background indexing finishes.
     var dataCountIsEstimated: Bool = false
     let color: Color
+
+    /// Whether the samples have times: without a rate they only have numbers.
+    var isSampled: Bool { (sampleRate ?? 0) > 0 }
 }
 
 struct TDMSProperty: Identifiable, Hashable, Sendable {
     let id: UUID
     let name: String
+    /// The value as text; timestamps are in UTC.
     let value: String
+    /// The time itself, when the property is a timestamp.
+    var timestamp: TDMSTimestamp? = nil
+
+    /// The value as text, with a timestamp shown in `zone`.
+    func text(in zone: TDMSTimeZone) -> String {
+        timestamp?.text(in: zone) ?? value
+    }
 }
 
 enum TDMSDataType: String, Hashable {
@@ -61,9 +76,24 @@ enum TDMSDataType: String, Hashable {
 
 struct TDMSChannelData: Hashable, Sendable {
     let channelID: UUID
+    /// One number per sample: zero for strings, Unix seconds for timestamps.
     let values: [Double]
     let stringValues: [String]?
+    /// The exact times in a timestamp channel. Formatted only when shown, so changing the
+    /// time zone reads nothing again.
+    var timestamps: [TDMSTimestamp]? = nil
+    /// Seconds from the start of the channel, when a sample rate is known.
     let times: [Double]?
+
+    /// The text of a sample in a string or timestamp channel, with timestamps shown in
+    /// `zone`. Nil for numbers.
+    func text(at index: Int, in zone: TDMSTimeZone) -> String? {
+        if let timestamps {
+            return index < timestamps.count ? timestamps[index].text(in: zone) : nil
+        }
+        guard let stringValues, index < stringValues.count else { return nil }
+        return stringValues[index]
+    }
 
     /// The value at `x`, linearly interpolated between neighbouring samples, or nil
     /// outside the data. `x` is in seconds, or a sample index when there are no times.

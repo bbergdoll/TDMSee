@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct TDMSMainView: View {
     @ObservedObject var viewModel: TDMSViewModel
+    @AppStorage(TDMSTimeZone.settingKey) private var timeZone = TDMSTimeZone.utc
     @State private var isShowingAlert = false
     /// The metadata inspector is a pop-out trailing panel rather than a fixed third
     /// column, so it can be dismissed to give the table/graph the full width and
@@ -178,6 +179,10 @@ struct TDMSMainView: View {
             }
 
             ToolbarItem(placement: .topBarTrailing) {
+                timeZoneMenu
+            }
+
+            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     viewModel.makeExportDocument()
                     viewModel.isExporterPresented = true
@@ -192,6 +197,22 @@ struct TDMSMainView: View {
         }
     }
 #endif
+
+    /// Chooses the zone timestamps are shown and exported in. Shared by both platforms.
+    private var timeZoneMenu: some View {
+        Menu {
+            Picker("Time Zone", selection: $timeZone) {
+                ForEach(TDMSTimeZone.allCases, id: \.self) { zone in
+                    Text(zone.label).tag(zone)
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("Time Zone", systemImage: "clock")
+        }
+        .help("Time zone for timestamps: \(timeZone.label)")
+        .accessibilityValue(timeZone.label)
+    }
 
     /// Shows/hides the metadata inspector pop-out. Shared by both platforms.
     private var inspectorToggle: some View {
@@ -252,6 +273,8 @@ struct TDMSMainView: View {
                     Text("Graph").tag(TDMSViewMode.graph)
                 }
                 .pickerStyle(.segmented)
+
+                timeZoneMenu
             }
 
             inspectorToggle
