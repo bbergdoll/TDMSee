@@ -13,7 +13,7 @@ struct TDMSInspectorView: View {
                     Section {
                         DisclosureGroup("File Properties", isExpanded: $showFileProperties) {
                             ForEach(file.properties) { property in
-                                DetailRow(label: property.name, value: property.text(in: timeZone), wraps: property.timestamp != nil)
+                                PropertyRow(property: property, timeZone: timeZone)
                             }
                         }
                     }
@@ -65,7 +65,7 @@ struct TDMSInspectorView: View {
                                     if !channel.properties.isEmpty {
                                         Divider().padding(.vertical, 2)
                                         ForEach(channel.properties) { property in
-                                            DetailRow(label: property.name, value: property.text(in: timeZone), wraps: property.timestamp != nil)
+                                            PropertyRow(property: property, timeZone: timeZone)
                                         }
                                     }
                                 }
@@ -79,6 +79,38 @@ struct TDMSInspectorView: View {
             }
         }
         .listStyle(.sidebar)
+    }
+}
+
+/// A property stored in the file. A rounded number offers the stored one as well.
+private struct PropertyRow: View {
+    let property: TDMSProperty
+    let timeZone: TDMSTimeZone
+
+    var body: some View {
+        let text = property.text(in: timeZone)
+        let row = DetailRow(label: property.name, value: text, wraps: property.timestamp != nil)
+        if property.double != nil, text != property.value {
+            row
+                .contentShape(Rectangle())
+                .help("Stored as \(property.value)")
+                .contextMenu {
+                    Button("Copy Stored Value (\(property.value))", systemImage: "doc.on.doc") {
+                        copy(property.value)
+                    }
+                }
+        } else {
+            row
+        }
+    }
+
+    private func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
     }
 }
 

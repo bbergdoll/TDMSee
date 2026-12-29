@@ -294,9 +294,11 @@ struct TDMSChannelRun {
     var totalValues: Int
 }
 
-/// A property as text, plus the exact time when it is a timestamp.
+/// A property as text, plus the exact time when it is a timestamp and the number when it
+/// is a double.
 struct TDMSPropertyValue {
     let text: String
+    var double: Double? = nil
     var timestamp: TDMSTimestamp? = nil
 }
 
@@ -746,6 +748,9 @@ final class TDMSIndexBuilder {
                 let fraction = try cursor.readUInt64()
                 let time = TDMSTimestamp(seconds: try cursor.readInt64(), fraction: fraction)
                 properties[name] = TDMSPropertyValue(text: time.text(in: .utc), timestamp: time)
+            } else if type == TDMSFormat.tFloat64 || type == TDMSFormat.tFloat64Unit {
+                let number = try cursor.readDouble()
+                properties[name] = TDMSPropertyValue(text: String(number), double: number)
             } else {
                 properties[name] = TDMSPropertyValue(text: try readPropertyText(&cursor, type: type))
             }
@@ -777,8 +782,6 @@ final class TDMSIndexBuilder {
             return String(try cursor.readUInt64())
         case TDMSFormat.tFloat32, TDMSFormat.tFloat32Unit:
             return String(try cursor.readFloat())
-        case TDMSFormat.tFloat64, TDMSFormat.tFloat64Unit:
-            return String(try cursor.readDouble())
         case TDMSFormat.tVoid:
             return ""
         default:
@@ -1715,7 +1718,8 @@ final class SwiftTDMSReader: TDMSReader {
 
     private static func mapProperties(_ dictionary: [String: TDMSPropertyValue]) -> [TDMSProperty] {
         dictionary
-            .map { TDMSProperty(id: UUID(), name: $0.key, value: $0.value.text, timestamp: $0.value.timestamp) }
+            .map { TDMSProperty(id: UUID(), name: $0.key, value: $0.value.text,
+                                double: $0.value.double, timestamp: $0.value.timestamp) }
             .sorted { $0.name.lowercased() < $1.name.lowercased() }
     }
 

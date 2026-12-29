@@ -138,7 +138,8 @@ Right-click a tab to rename it.
 
 The inspector on the right shows the file's properties and each selected channel's
 minimum, maximum, mean and standard deviation. Statistics cover only the range being
-shown, not the whole channel.
+shown, not the whole channel. Decimal properties are rounded to nine significant digits;
+right-click one that was rounded, or touch and hold it, to copy the stored value.
 
 </details>
 

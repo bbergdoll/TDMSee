@@ -46,14 +46,25 @@ struct TDMSChannel: Identifiable, Hashable, @unchecked Sendable {
 struct TDMSProperty: Identifiable, Hashable, Sendable {
     let id: UUID
     let name: String
-    /// The value as text; timestamps are in UTC.
+    /// The value as text, with every digit; timestamps are in UTC.
     let value: String
+    /// The number itself, when the property is a double.
+    var double: Double? = nil
     /// The time itself, when the property is a timestamp.
     var timestamp: TDMSTimestamp? = nil
 
-    /// The value as text, with a timestamp shown in `zone`.
+    /// The value as text, with a timestamp shown in `zone` and a double rounded.
     func text(in zone: TDMSTimeZone) -> String {
-        timestamp?.text(in: zone) ?? value
+        timestamp?.text(in: zone) ?? double.map(Self.roundedText) ?? value
+    }
+
+    /// Nine significant digits, so a rate stored as 19.999999997777 reads 20.0. Digits
+    /// before the decimal point are never rounded away.
+    static func roundedText(_ number: Double) -> String {
+        guard number.isFinite, number != number.rounded() else { return String(number) }
+        let wholeDigits = abs(number) < 1 ? 0 : Int(log10(abs(number))) + 1
+        let rounded = String(format: "%.*g", max(9, wholeDigits), number)
+        return Double(rounded).map { String($0) } ?? String(number)
     }
 }
 
