@@ -96,11 +96,11 @@ TDMSee shows one part of a channel at a time. The bar along the bottom controls 
 - **Zoom tool:** drag a rectangle to zoom into it, click to zoom in or out, or scroll.
   The magnifier button switches clicking between in and out; hold Option for the opposite.
 - **Pan tool:** drag to move around, or scroll to move sideways.
-- **Pinch**, or ⌘-scroll on the Mac, zooms around the pointer with either tool.
+- **Cursor** shows each channel's value. On the Mac, turn it on alongside either tool and it
+  follows the pointer. On iPad it is a third tool: touch or drag a finger across the plot.
+- **Pinch**, or ⌘-scroll on the Mac, zooms around the pointer with any tool.
 - **Zoom Axes** sets whether zooming changes both axes or only the x-axis.
 - **Undo Zoom** (↶) goes back a step, and **Reset** shows everything again.
-- **Cursor** shows each channel's value under the pointer. On iPad, touch or drag a finger
-  across the plot to move it; pinch still zooms, and turning it off brings back drag-to-zoom.
 - **Chart Style** draws lines, points or both.
 
 Channels line up by when they were recorded, using the start time and offset stored in

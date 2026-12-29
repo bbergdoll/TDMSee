@@ -156,11 +156,20 @@ enum TDMSChartTool: String, CaseIterable, Sendable {
     case zoom
     /// Drag to move the view; scroll to move along the x-axis.
     case pan
+#if os(iOS)
+    /// Drag to read out each channel's value. A finger cannot hover, so on iPad the
+    /// cursor needs the drag to itself. On the Mac it follows the hovering pointer and
+    /// is a separate setting that works alongside either tool.
+    case cursor
+#endif
 
     var label: String {
         switch self {
         case .zoom: return "Zoom"
         case .pan:  return "Pan"
+#if os(iOS)
+        case .cursor: return "Cursor"
+#endif
         }
     }
 
@@ -168,6 +177,9 @@ enum TDMSChartTool: String, CaseIterable, Sendable {
         switch self {
         case .zoom: return "plus.magnifyingglass"
         case .pan:  return "arrow.up.and.down.and.arrow.left.and.right"
+#if os(iOS)
+        case .cursor: return "scope"
+#endif
         }
     }
 }

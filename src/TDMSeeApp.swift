@@ -47,7 +47,9 @@ struct TDMSeeApp: App {
 #endif
     @StateObject private var viewModel = TDMSViewModel(reader: TDMSReaderFactory.make())
     // Shared chart settings are persisted so menu commands and chart views stay in sync.
+#if os(macOS)
     @AppStorage(TDMSChartSettings.cursorEnabledKey) private var chartCursorEnabled = false
+#endif
     @AppStorage(TDMSChartSettings.zoomModeKey)     private var chartZoomModeRawValue  = TDMSChartZoomMode.xAndY.rawValue
     @AppStorage(TDMSChartSettings.chartStyleKey)   private var chartStyleRawValue     = TDMSChartStyle.line.rawValue
     @AppStorage(TDMSChartSettings.chartToolKey)    private var chartToolRawValue      = TDMSChartTool.zoom.rawValue
