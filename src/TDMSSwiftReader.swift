@@ -747,7 +747,7 @@ final class TDMSIndexBuilder {
             if type == TDMSFormat.tTimestamp {
                 let fraction = try cursor.readUInt64()
                 let time = TDMSTimestamp(seconds: try cursor.readInt64(), fraction: fraction)
-                properties[name] = TDMSPropertyValue(text: time.text(in: .utc), timestamp: time)
+                properties[name] = TDMSPropertyValue(text: time.text, timestamp: time)
             } else if type == TDMSFormat.tFloat64 || type == TDMSFormat.tFloat64Unit {
                 let number = try cursor.readDouble()
                 properties[name] = TDMSPropertyValue(text: String(number), double: number)
@@ -1724,7 +1724,7 @@ final class SwiftTDMSReader: TDMSReader {
     private static func mapProperties(_ dictionary: [String: TDMSPropertyValue]) -> [TDMSProperty] {
         dictionary
             .map { TDMSProperty(id: UUID(), name: $0.key, value: $0.value.text,
-                                double: $0.value.double, timestamp: $0.value.timestamp) }
+                                double: $0.value.double, isTimestamp: $0.value.timestamp != nil) }
             .sorted { $0.name.lowercased() < $1.name.lowercased() }
     }
 

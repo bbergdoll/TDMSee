@@ -50,13 +50,11 @@ struct TDMSProperty: Identifiable, Hashable, Sendable {
     let value: String
     /// The number itself, when the property is a double.
     var double: Double? = nil
-    /// The time itself, when the property is a timestamp.
-    var timestamp: TDMSTimestamp? = nil
+    var isTimestamp = false
 
-    /// The value as text, with a timestamp shown in `zone` and a double rounded unless
-    /// `fullPrecision` is set.
-    func text(in zone: TDMSTimeZone, fullPrecision: Bool = false) -> String {
-        timestamp?.text(in: zone) ?? (fullPrecision ? nil : double.map { Self.roundedText($0) }) ?? value
+    /// The value as text, with a double rounded unless `fullPrecision` is set.
+    func text(fullPrecision: Bool = false) -> String {
+        (fullPrecision ? nil : double.map { Self.roundedText($0) }) ?? value
     }
 
     /// Nine significant digits, so a rate stored as 19.999999997777 reads 20.0. Digits
@@ -91,19 +89,18 @@ struct TDMSChannelData: Hashable, Sendable {
     /// One number per sample: zero for strings, Unix seconds for timestamps.
     let values: [Double]
     let stringValues: [String]?
-    /// The exact times in a timestamp channel. Formatted only when shown, so changing the
-    /// time zone reads nothing again.
+    /// The exact times in a timestamp channel. Formatted only when shown.
     var timestamps: [TDMSTimestamp]? = nil
     /// Seconds from the start of the channel, when a sample rate is known.
     let times: [Double]?
     /// How the numbers are shown.
     var format = TDMSNumberFormat()
 
-    /// The text of a sample in a string or timestamp channel, with timestamps shown in
-    /// `zone`. Nil for numbers.
-    func text(at index: Int, in zone: TDMSTimeZone) -> String? {
+    /// The text of a sample in a string or timestamp channel, with timestamps in UTC.
+    /// Nil for numbers.
+    func text(at index: Int) -> String? {
         if let timestamps {
-            return index < timestamps.count ? timestamps[index].text(in: zone) : nil
+            return index < timestamps.count ? timestamps[index].text : nil
         }
         guard let stringValues, index < stringValues.count else { return nil }
         return stringValues[index]
@@ -170,11 +167,20 @@ enum TDMSChartTool: String, CaseIterable, Sendable {
     case zoom
     /// Drag to move the view; scroll to move along the x-axis.
     case pan
+#if os(iOS)
+    /// Drag to read out each channel's value. A finger cannot hover, so on iPad the
+    /// cursor needs the drag to itself. On the Mac it follows the hovering pointer and
+    /// is a separate setting that works alongside either tool.
+    case cursor
+#endif
 
     var label: String {
         switch self {
         case .zoom: return "Zoom"
         case .pan:  return "Pan"
+#if os(iOS)
+        case .cursor: return "Cursor"
+#endif
         }
     }
 
@@ -182,6 +188,9 @@ enum TDMSChartTool: String, CaseIterable, Sendable {
         switch self {
         case .zoom: return "plus.magnifyingglass"
         case .pan:  return "arrow.up.and.down.and.arrow.left.and.right"
+#if os(iOS)
+        case .cursor: return "scope"
+#endif
         }
     }
 }

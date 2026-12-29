@@ -2,7 +2,6 @@ import SwiftUI
 
 struct TDMSInspectorView: View {
     @ObservedObject var viewModel: TDMSViewModel
-    @AppStorage(TDMSTimeZone.settingKey) private var timeZone = TDMSTimeZone.utc
     @AppStorage(TDMSNumberFormat.fullPrecisionKey) private var fullPrecision = false
     @State private var showFileProperties = false
     @State private var showChannelMetadata = true
@@ -14,7 +13,7 @@ struct TDMSInspectorView: View {
                     Section {
                         DisclosureGroup("File Properties", isExpanded: $showFileProperties) {
                             ForEach(file.properties) { property in
-                                PropertyRow(property: property, timeZone: timeZone, fullPrecision: fullPrecision)
+                                PropertyRow(property: property, fullPrecision: fullPrecision)
                             }
                         }
                     }
@@ -67,7 +66,7 @@ struct TDMSInspectorView: View {
                                     if !channel.properties.isEmpty {
                                         Divider().padding(.vertical, 2)
                                         ForEach(channel.properties) { property in
-                                            PropertyRow(property: property, timeZone: timeZone, fullPrecision: fullPrecision)
+                                            PropertyRow(property: property, fullPrecision: fullPrecision)
                                         }
                                     }
                                 }
@@ -87,12 +86,11 @@ struct TDMSInspectorView: View {
 /// A property stored in the file. A rounded number offers the stored one as well.
 private struct PropertyRow: View {
     let property: TDMSProperty
-    let timeZone: TDMSTimeZone
     let fullPrecision: Bool
 
     var body: some View {
-        let text = property.text(in: timeZone, fullPrecision: fullPrecision)
-        let row = DetailRow(label: property.name, value: text, wraps: property.timestamp != nil)
+        let text = property.text(fullPrecision: fullPrecision)
+        let row = DetailRow(label: property.name, value: text, wraps: property.isTimestamp)
         row.offersStoredValue(property.double != nil && text != property.value ? property.value : nil)
     }
 }
@@ -130,8 +128,8 @@ extension View {
 struct DetailRow: View {
     let label: String
     let value: String
-    /// Shows all of the value on as many lines as it needs. For timestamps, whose UTC
-    /// offset comes last and would be cut off first.
+    /// Shows all of the value on as many lines as it needs. For timestamps, which would
+    /// lose their seconds first.
     var wraps = false
     /// One line on the Mac, where the sidebar list style sets it.
     @Environment(\.lineLimit) private var lineLimit

@@ -96,11 +96,11 @@ TDMSee shows one part of a channel at a time. The bar along the bottom controls 
 - **Zoom tool:** drag a rectangle to zoom into it, click to zoom in or out, or scroll.
   The magnifier button switches clicking between in and out; hold Option for the opposite.
 - **Pan tool:** drag to move around, or scroll to move sideways.
-- **Pinch**, or ⌘-scroll on the Mac, zooms around the pointer with either tool.
+- **Cursor** shows each channel's value. On the Mac, turn it on alongside either tool and it
+  follows the pointer. On iPad it is a third tool: touch or drag a finger across the plot.
+- **Pinch**, or ⌘-scroll on the Mac, zooms around the pointer with any tool.
 - **Zoom Axes** sets whether zooming changes both axes or only the x-axis.
 - **Undo Zoom** (↶) goes back a step, and **Reset** shows everything again.
-- **Cursor** shows each channel's value under the pointer. On iPad, touch or drag a finger
-  across the plot to move it; pinch still zooms, and turning it off brings back drag-to-zoom.
 - **Chart Style** draws lines, points or both.
 
 Channels line up by when they were recorded, using the start time and offset stored in
@@ -117,7 +117,7 @@ the Mac, **View › Table Rows** has the same choice.
 
 - **Elapsed Time (s)** is the same time as on the graph, with zero at the start of the
   earliest channel shown.
-- **Date and Time** is when the sample was taken, in the time zone chosen in the toolbar.
+- **Date and Time** is when the sample was taken, in UTC.
   The file has to store a start time for this.
 
 A row is the same sample number in every channel. Channels with different sample rates or
@@ -186,10 +186,8 @@ data is applied. Other channels show the values as stored, without NI scaling pr
 <details>
 <summary><b>What time zone are timestamps in?</b></summary>
 
-UTC by default, shown as `yyyy-MM-dd HH:mm:ss.SSS`. To see them in your device's time zone,
-choose **Local Time** from the clock menu in the toolbar. Local times end in their UTC
-offset, such as `-05:00`. The choice also applies to CSV export. In the graph, timestamp
-channels are plotted as seconds since 1970.
+UTC, shown as `yyyy-MM-dd HH:mm:ss.SSS` in the table, the inspector and CSV export. In the
+graph, timestamp channels are plotted as seconds since 1970.
 
 TDMS files store times in UTC and don't record the time zone they were made in, so TDMSee
 can't show that one.

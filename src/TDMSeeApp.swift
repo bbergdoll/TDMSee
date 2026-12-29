@@ -47,13 +47,14 @@ struct TDMSeeApp: App {
 #endif
     @StateObject private var viewModel = TDMSViewModel(reader: TDMSReaderFactory.make())
     // Shared chart settings are persisted so menu commands and chart views stay in sync.
+#if os(macOS)
     @AppStorage(TDMSChartSettings.cursorEnabledKey) private var chartCursorEnabled = false
+#endif
     @AppStorage(TDMSChartSettings.zoomModeKey)     private var chartZoomModeRawValue  = TDMSChartZoomMode.xAndY.rawValue
     @AppStorage(TDMSChartSettings.chartStyleKey)   private var chartStyleRawValue     = TDMSChartStyle.line.rawValue
     @AppStorage(TDMSChartSettings.chartToolKey)    private var chartToolRawValue      = TDMSChartTool.zoom.rawValue
 
     @AppStorage(TDMSRowLabel.settingKey)           private var tableRowLabel          = TDMSRowLabel.index
-    @AppStorage(TDMSTimeZone.settingKey)           private var timeZone               = TDMSTimeZone.utc
     @AppStorage(TDMSNumberFormat.fullPrecisionKey) private var fullPrecision          = false
 
     var body: some Scene {
@@ -187,12 +188,6 @@ struct TDMSeeApp: App {
                     }
                 }
                 .disabled(viewModel.viewMode != .table)
-
-                Picker("Time Zone", selection: $timeZone) {
-                    ForEach(TDMSTimeZone.allCases, id: \.self) { zone in
-                        Text(zone.label).tag(zone)
-                    }
-                }
 
                 Toggle("Always Show Full Precision", isOn: $fullPrecision)
             }

@@ -2,7 +2,9 @@ import Foundation
 
 enum TDMSChartSettings {
     // UserDefaults keys for global chart behavior toggles.
+#if os(macOS)
     static let cursorEnabledKey = "tdms.chart.cursorEnabled"
+#endif
     static let zoomModeKey     = "tdms.chart.zoomMode"
     static let chartStyleKey   = "tdms.chart.style"
     static let chartToolKey     = "tdms.chart.tool"

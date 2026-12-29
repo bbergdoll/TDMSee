@@ -3,7 +3,6 @@ import UniformTypeIdentifiers
 
 struct TDMSMainView: View {
     @ObservedObject var viewModel: TDMSViewModel
-    @AppStorage(TDMSTimeZone.settingKey) private var timeZone = TDMSTimeZone.utc
     @State private var isShowingAlert = false
     /// The metadata inspector is a pop-out trailing panel rather than a fixed third
     /// column, so it can be dismissed to give the table/graph the full width and
@@ -35,17 +34,15 @@ struct TDMSMainView: View {
 
     private var contentColumn: some View {
         TDMSDetailView(viewModel: viewModel)
+#if os(macOS)
             .navigationSplitViewColumnWidth(min: 380, ideal: 760)
-#if os(iOS)
+#else
+            // Wide enough for the toolbar below. In a narrower window the channel list
+            // floats over this column instead of squeezing it until the buttons overlap.
+            .navigationSplitViewColumnWidth(min: 460, ideal: 760)
             // macOS surfaces every control in the unified window title bar. iPad has no
-            // such bar, so the essential actions live in this column's navigation bar and
-            // the channel filter becomes a standard search field.
+            // such bar, so the essential actions live in this column's navigation bar.
             .toolbar { iOSToolbarContent }
-            .searchable(
-                text: $viewModel.searchText,
-                placement: .navigationBarDrawer(displayMode: .automatic),
-                prompt: "Filter Channels (e.g. CAN*)"
-            )
 #endif
     }
 
@@ -145,6 +142,9 @@ struct TDMSMainView: View {
                     applyOrientationLayout()
                 }
         }
+        // The keyboard shortens the space on offer, which would read as a rotation to
+        // landscape and pop the inspector open while typing in the channel filter.
+        .ignoresSafeArea(.keyboard)
     }
 
     /// iPad default layout: Channels always shown; metadata inspector shown only in
@@ -154,10 +154,9 @@ struct TDMSMainView: View {
         showInspector = isLandscape
     }
 
-    /// Compact iPad toolbar. The macOS `toolbarContent` packs the file-info block and a
-    /// wide filter field into the unified title bar; neither fits an iPad column nav bar,
-    /// so here the essentials are split into leading/centered/trailing slots and the
-    /// filter is handled by `.searchable` instead.
+    /// Compact iPad toolbar. The macOS `toolbarContent` packs the file-info block into
+    /// the unified title bar; it doesn't fit an iPad column nav bar, so here the
+    /// essentials are split into leading/centered/trailing slots.
     @ToolbarContentBuilder
     private var iOSToolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
@@ -179,10 +178,6 @@ struct TDMSMainView: View {
             }
 
             ToolbarItem(placement: .topBarTrailing) {
-                timeZoneMenu
-            }
-
-            ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     viewModel.makeExportDocument()
                     viewModel.isExporterPresented = true
@@ -197,22 +192,6 @@ struct TDMSMainView: View {
         }
     }
 #endif
-
-    /// Chooses the zone timestamps are shown and exported in. Shared by both platforms.
-    private var timeZoneMenu: some View {
-        Menu {
-            Picker("Time Zone", selection: $timeZone) {
-                ForEach(TDMSTimeZone.allCases, id: \.self) { zone in
-                    Text(zone.label).tag(zone)
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            Label("Time Zone", systemImage: "clock")
-        }
-        .help("Time zone for timestamps: \(timeZone.label)")
-        .accessibilityValue(timeZone.label)
-    }
 
     /// Shows/hides the metadata inspector pop-out. Shared by both platforms.
     private var inspectorToggle: some View {
@@ -273,24 +252,10 @@ struct TDMSMainView: View {
                     Text("Graph").tag(TDMSViewMode.graph)
                 }
                 .pickerStyle(.segmented)
-
-                timeZoneMenu
             }
 
             inspectorToggle
                 .keyboardShortcut("i", modifiers: [.command, .option])
-        }
-
-        ToolbarItem(placement: .primaryAction) {
-            // Nothing to filter until a file is open, and the same guard is already on
-            // the view picker and the export button above.
-            if viewModel.tdmsFile != nil {
-                TextField("Channel Filter (e.g. CAN*)", text: $viewModel.searchText)
-                    .textFieldStyle(.roundedBorder)
-                    // Just wide enough for the prompt: the toolbar drops the field
-                    // altogether when it doesn't fit.
-                    .frame(minWidth: 200)
-            }
         }
     }
 #endif

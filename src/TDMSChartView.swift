@@ -80,7 +80,9 @@ struct TDMSUnitChart: View {
     /// everything from one that was zoomed.
     @State private var syncedX: ClosedRange<Double>?
     @State private var syncedY: ClosedRange<Double>?
+#if os(macOS)
     @AppStorage(TDMSChartSettings.cursorEnabledKey) private var cursorModeEnabled = false
+#endif
     @AppStorage(TDMSChartSettings.zoomModeKey)     private var zoomModeRawValue  = TDMSChartZoomMode.xAndY.rawValue
     @AppStorage(TDMSChartSettings.chartStyleKey)   private var chartStyleRawValue = TDMSChartStyle.line.rawValue
     @AppStorage(TDMSChartSettings.chartToolKey)     private var chartToolRawValue = TDMSChartTool.zoom.rawValue
@@ -159,6 +161,26 @@ struct TDMSUnitChart: View {
 
     private var chartTool: TDMSChartTool {
         TDMSChartTool(rawValue: chartToolRawValue) ?? .zoom
+    }
+
+    /// Whether the value cursor is in use: a setting of its own on the Mac, where it
+    /// follows the hovering pointer, and one of the tools on iPad.
+    private var isCursorActive: Bool {
+#if os(macOS)
+        cursorModeEnabled
+#else
+        chartTool == .cursor
+#endif
+    }
+
+    /// Explains the tools this platform offers.
+    private static var toolHelp: String {
+        let help = "Zoom: drag a rectangle, click or scroll to zoom. Pan: drag to move, scroll along x."
+#if os(macOS)
+        return help
+#else
+        return help + " Cursor: drag to read out values."
+#endif
     }
 
     private var zoomMode: TDMSChartZoomMode {
@@ -356,9 +378,13 @@ struct TDMSUnitChart: View {
     /// Moves the cursor to `location` (overlay coordinates), held inside the plot so a
     /// finger sliding past its edge reads the last value rather than nothing.
     private func moveCursor(to location: CGPoint, in frame: CGRect) {
+        moveCursor(toFraction: plotFraction(of: location, in: frame).x)
+    }
+
+    /// Moves the cursor to a fraction of the way across the visible x range.
+    private func moveCursor(toFraction fraction: CGFloat) {
         let range = visibleXRange
-        let fraction = Double(plotFraction(of: location, in: frame).x)
-        cursorX = range.lowerBound + fraction * (range.upperBound - range.lowerBound)
+        cursorX = range.lowerBound + Double(fraction) * (range.upperBound - range.lowerBound)
     }
 
     /// Drops a cursor left behind by a read window that has moved on. While the new
@@ -641,6 +667,11 @@ struct TDMSUnitChart: View {
 
             cursorReadoutView
         }
+        .onChange(of: isCursorActive) {
+            if !isCursorActive {
+                cursorX = nil
+            }
+        }
     }
 
     /// The header row: unit title, chart tools and view actions. On a wide window it is
@@ -697,7 +728,7 @@ struct TDMSUnitChart: View {
             .truncationMode(.tail)
     }
 
-    /// Zoom/Pan tool and click direction. Only meaningful once there is data to zoom.
+    /// Tool and click direction. Only meaningful once there is data to zoom.
     @ViewBuilder
     private var toolControls: some View {
         if domain != nil {
@@ -711,10 +742,10 @@ struct TDMSUnitChart: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                .help("Zoom: drag a rectangle, click or scroll to zoom. Pan: drag to move, scroll along x.")
+                .help(Self.toolHelp)
 
-                // Which way a click zooms. It only applies to the Zoom tool, so with Pan
-                // it stays in place but disabled, rather than moving the controls around it.
+                // Which way a click zooms. It only applies to the Zoom tool, so with the
+                // others it stays in place but disabled, rather than moving the controls around it.
                 Picker("Click Zooms", selection: $zoomDirectionRawValue) {
                     ForEach(TDMSZoomDirection.allCases, id: \.rawValue) { direction in
                         Image(systemName: direction.systemImage)
@@ -758,11 +789,12 @@ struct TDMSUnitChart: View {
         }
     }
 
-    /// Cursor toggle, undo and reset.
+    /// Undo and reset, preceded on the Mac by the cursor toggle.
     @ViewBuilder
     private var actionControls: some View {
         if let domain {
             HStack(spacing: 8) {
+#if os(macOS)
                 // An icon toggle that shows its state by being highlighted. A "Cursor On"
                 // / "Cursor Off" text label read as either a state or an action, and was
                 // the one control narrow layouts squeezed, wrapping it onto two lines.
@@ -771,8 +803,9 @@ struct TDMSUnitChart: View {
                 }
                 .toggleStyle(.button)
                 .labelStyle(.iconOnly)
-                .help("Show a cursor that reads out values under the pointer or finger")
+                .help("Show a cursor that reads out values under the pointer")
                 .accessibilityValue(cursorModeEnabled ? "On" : "Off")
+#endif
 
                 Group {
                     Button {
@@ -889,10 +922,10 @@ struct TDMSUnitChart: View {
                     .fill(.clear)
                     .contentShape(Rectangle())
 #if os(iOS)
-                    // A finger cannot hover, so with the cursor on, touching or dragging
-                    // moves it. Attached first, this wins over the zoom and pan drag
-                    // below; a trackpad or mouse hovers instead and keeps that drag.
-                    .gesture(TDMSCursorTouchGesture(isEnabled: cursorModeEnabled) { location in
+                    // A finger cannot hover, so with the Cursor tool, touching or dragging
+                    // moves the cursor. Attached first, this wins over the drag below
+                    // and still lets a pinch zoom.
+                    .gesture(TDMSCursorTouchGesture(isEnabled: isCursorActive) { location in
                         guard let plotFrame = proxy.plotFrame else { return }
                         moveCursor(to: location, in: geometry[plotFrame])
                     })
@@ -916,6 +949,12 @@ struct TDMSUnitChart: View {
                                     }
                                     guard let start = gestureStart else { return }
                                     pan(by: value.translation, from: start, plotSize: geometry[plotFrame].size)
+#if os(iOS)
+                                case .cursor:
+                                    // Fingers are handled above. This is a trackpad or
+                                    // mouse, which stops hovering while pressed.
+                                    moveCursor(to: value.location, in: geometry[plotFrame])
+#endif
                                 }
                             }
                             .onEnded { value in
@@ -987,7 +1026,7 @@ struct TDMSUnitChart: View {
                             let frame = geometry[plotFrame]
                             hover = PlotHover(fraction: plotFraction(of: location, in: frame), plotSize: frame.size)
                             // The cursor readout follows the pointer across the plot.
-                            if cursorModeEnabled, frame.contains(location),
+                            if isCursorActive, frame.contains(location),
                                let xValue: Double = proxy.value(atX: location.x - frame.minX) {
                                 cursorX = xValue
                             }
@@ -1034,11 +1073,6 @@ struct TDMSUnitChart: View {
             guard let domain else { return }
             recordingUndo { resetZoom(domain: domain) }
         }
-        .onChange(of: cursorModeEnabled) {
-            if !cursorModeEnabled {
-                cursorX = nil
-            }
-        }
     }
 
 #if os(macOS)
@@ -1080,6 +1114,10 @@ struct TDMSUnitChart: View {
                 recordingScrollUndo(Self.panActionName) {
                     scrollXBy(fraction: fraction)
                 }
+            }
+            // The data moved under a still pointer, so the cursor has to catch up.
+            if isCursorActive {
+                moveCursor(toFraction: hover.fraction.x)
             }
             return nil
     }
@@ -1277,7 +1315,7 @@ struct TDMSUnitChart: View {
 /// Reports where a finger or Pencil is, from the moment it touches until it lifts.
 ///
 /// A trackpad or mouse press is deliberately not recognised: those pointers move the
-/// cursor by hovering, which leaves their drags free to zoom and pan.
+/// cursor by hovering, and the chart's own drag gesture covers a held button.
 private struct TDMSCursorTouchGesture: UIGestureRecognizerRepresentable {
     let isEnabled: Bool
     let onMove: (CGPoint) -> Void

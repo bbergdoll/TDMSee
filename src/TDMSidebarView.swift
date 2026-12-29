@@ -35,7 +35,46 @@ struct TDMSidebarView: View {
         }
     }
 
-    /// Pinned above the channel list: the section title and the bulk selection buttons.
+    /// Narrows the channel list. It sits with the list it filters, on both platforms, and
+    /// outside the List so it is always on screen.
+    private var filterField: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Filter (e.g. CAN*)", text: $viewModel.searchText)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+#if os(iOS)
+                .textInputAutocapitalization(.never)
+                .submitLabel(.done)
+#endif
+                .accessibilityLabel("Filter Channels")
+            if !viewModel.searchText.isEmpty {
+                Button {
+                    viewModel.searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear the filter")
+                .accessibilityLabel("Clear Filter")
+            }
+        }
+#if os(iOS)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+#else
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+#endif
+        .background(.quaternary.opacity(0.6), in: Capsule())
+        .help("Show only matching channels. * stands for any text and ? for any one character.")
+    }
+
+    /// Pinned above the channel list: the section title, the filter and the bulk
+    /// selection buttons.
     private var channelsHeader: some View {
 #if os(iOS)
         // iPad: a proper section title and touch-sized Liquid Glass buttons. The macOS
@@ -43,6 +82,8 @@ struct TDMSidebarView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Channels")
                 .font(.title2.bold())
+
+            filterField
 
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -58,10 +99,12 @@ struct TDMSidebarView: View {
         .padding(.top, 8)
         .padding(.bottom, 10)
 #else
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Channels")
                 .font(.headline)
                 .foregroundStyle(.secondary)
+
+            filterField
 
             HStack {
                 Button("Select All") { viewModel.selectAllChannels() }
