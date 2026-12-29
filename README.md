@@ -173,9 +173,10 @@ data is applied. Other channels show the values as stored, without NI scaling pr
 <summary><b>What time zone are timestamps in?</b></summary>
 
 UTC by default, shown as `yyyy-MM-dd HH:mm:ss.SSS`. To see them in your device's time zone,
-choose **Local Time** from the clock menu in the toolbar. Local times end in their UTC
-offset, such as `-05:00`. The choice also applies to CSV export. In the graph, timestamp
-channels are plotted as seconds since 1970.
+choose **Local Time** from the time zone menu in the toolbar. The menu is available while the
+table's first column shows **Date and Time**.
+Local times end in their UTC offset, such as `-05:00`. The choice also applies to CSV export.
+In the graph, timestamp channels are plotted as seconds since 1970.
 
 TDMS files store times in UTC and don't record the time zone they were made in, so TDMSee
 can't show that one.

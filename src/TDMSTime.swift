@@ -20,6 +20,14 @@ enum TDMSTimeZone: String, CaseIterable, Sendable {
         case .local: return "Local Time"
         }
     }
+
+    /// For the toolbar, where space is short.
+    var shortLabel: String {
+        switch self {
+        case .utc:   return "UTC"
+        case .local: return "Local"
+        }
+    }
 }
 
 /// A TDMS timestamp: seconds since 1904-01-01 UTC plus a 2^-64 fraction.

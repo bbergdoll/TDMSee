@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct TDMSMainView: View {
     @ObservedObject var viewModel: TDMSViewModel
     @AppStorage(TDMSTimeZone.settingKey) private var timeZone = TDMSTimeZone.utc
+    @AppStorage(TDMSRowLabel.settingKey) private var rowLabel = TDMSRowLabel.index
     @State private var isShowingAlert = false
     /// The metadata inspector is a pop-out trailing panel rather than a fixed third
     /// column, so it can be dismissed to give the table/graph the full width and
@@ -198,7 +199,16 @@ struct TDMSMainView: View {
     }
 #endif
 
+    /// Whether the table's first column is showing dates. The chosen row label falls back
+    /// to another when the selected channels have no start time, so ask what is shown.
+    private var showsDates: Bool {
+        viewModel.viewMode == .table
+            && rowLabel.available(for: viewModel.filteredSelectedChannels) == .dateTime
+    }
+
     /// Chooses the zone timestamps are shown and exported in. Shared by both platforms.
+    /// It names the zone while the table's first column shows dates, and is otherwise a
+    /// disabled clock.
     private var timeZoneMenu: some View {
         Menu {
             Picker("Time Zone", selection: $timeZone) {
@@ -208,9 +218,24 @@ struct TDMSMainView: View {
             }
             .pickerStyle(.inline)
         } label: {
-            Label("Time Zone", systemImage: "clock")
+            if showsDates {
+#if os(macOS)
+                Label(timeZone.shortLabel, systemImage: "clock")
+                    .labelStyle(.titleAndIcon)
+#else
+                // An iPad toolbar reduces a label to its icon whatever its style.
+                Text(timeZone.shortLabel)
+#endif
+            } else {
+                Label("Time Zone", systemImage: "clock")
+                    .labelStyle(.iconOnly)
+            }
         }
-        .help("Time zone for timestamps: \(timeZone.label)")
+        .disabled(!showsDates)
+        .help(showsDates
+              ? "Time zone for timestamps: \(timeZone.label)"
+              : "Show Date and Time in the table's first column to choose a time zone")
+        .accessibilityLabel("Time Zone")
         .accessibilityValue(timeZone.label)
     }
 
