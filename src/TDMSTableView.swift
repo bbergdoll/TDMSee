@@ -3,7 +3,6 @@ import SwiftUI
 struct TDMSTableView: View {
     @ObservedObject var viewModel: TDMSViewModel
     @AppStorage(TDMSRowLabel.settingKey) private var rowLabel = TDMSRowLabel.index
-    @AppStorage(TDMSTimeZone.settingKey) private var timeZone = TDMSTimeZone.utc
 
     /// The number of loaded samples in the longest of `channels`.
     private func rowCount(of channels: [TDMSChannel]) -> Int {
@@ -35,7 +34,7 @@ struct TDMSTableView: View {
         ScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: 0) {
                 TDMSTableHeader(groups: groups, groupNames: groupNames(for: channels),
-                                timeZone: timeZone, rowLabel: $rowLabel)
+                                rowLabel: $rowLabel)
                     .glassEffect(in: Rectangle())
                 Divider()
 
@@ -80,7 +79,6 @@ struct TDMSTableView: View {
     private func layoutIdentity(groups: [TDMSColumnGroup], rowCount: Int) -> Int {
         var hasher = Hasher()
         hasher.combine(rowCount)
-        hasher.combine(timeZone)
         for group in groups {
             hasher.combine(group.times)
             for channel in group.channels {
@@ -101,22 +99,22 @@ struct TDMSTableView: View {
             // Each group's labels stop with its longest channel.
             cells.append(.init(
                 text: index < groupRowCount
-                    ? group.times.text(forSample: viewModel.readStartIndex + index, in: timeZone)
+                    ? group.times.text(forSample: viewModel.readStartIndex + index)
                     : "",
-                width: TDMSTableColumn.width(of: group.times.kind, in: timeZone),
+                width: TDMSTableColumn.width(of: group.times.kind),
                 isRowLabel: true
             ))
             for channel in group.channels {
                 var text = ""
                 if let series = dataMap[channel.id] {
-                    if let seriesText = series.text(at: index, in: timeZone) {
+                    if let seriesText = series.text(at: index) {
                         text = seriesText
                     } else if index < series.values.count {
                         text = String(format: "%.6f", series.values[index])
                     }
                 }
                 cells.append(.init(text: text,
-                                   width: TDMSTableColumn.width(of: channel, in: timeZone),
+                                   width: TDMSTableColumn.channelWidth,
                                    isRowLabel: false))
             }
         }
@@ -128,24 +126,20 @@ struct TDMSTableView: View {
 /// Column widths, not counting the padding. Shared by the header and the rows, which have
 /// to agree.
 enum TDMSTableColumn {
-    static func width(of rowLabel: TDMSRowLabel, in zone: TDMSTimeZone) -> CGFloat {
+    static let channelWidth: CGFloat = 160
+
+    static func width(of rowLabel: TDMSRowLabel) -> CGFloat {
         switch rowLabel {
         case .index:       return 80
         case .elapsedTime: return 120
-        // Local times end in their UTC offset.
-        case .dateTime:    return zone == .local ? 230 : 185
+        case .dateTime:    return 185
         }
-    }
-
-    static func width(of channel: TDMSChannel, in zone: TDMSTimeZone) -> CGFloat {
-        channel.dataType == .timestamp && zone == .local ? 210 : 160
     }
 }
 
 struct TDMSTableHeader: View {
     let groups: [TDMSColumnGroup]
     var groupNames: [UUID: String] = [:]
-    let timeZone: TDMSTimeZone
     @Binding var rowLabel: TDMSRowLabel
 
     var body: some View {
@@ -188,7 +182,7 @@ struct TDMSTableHeader: View {
                     .lineLimit(1)
             }
         }
-        .frame(width: TDMSTableColumn.width(of: group.times.kind, in: timeZone), alignment: .leading)
+        .frame(width: TDMSTableColumn.width(of: group.times.kind), alignment: .leading)
         .padding(.horizontal, 8)
     }
 
@@ -234,7 +228,7 @@ struct TDMSTableHeader: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .frame(width: TDMSTableColumn.width(of: channel, in: timeZone), alignment: .leading)
+        .frame(width: TDMSTableColumn.channelWidth, alignment: .leading)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         // Stretch to the tallest header so every colour block is the same size.

@@ -48,13 +48,7 @@ struct TDMSProperty: Identifiable, Hashable, Sendable {
     let name: String
     /// The value as text; timestamps are in UTC.
     let value: String
-    /// The time itself, when the property is a timestamp.
-    var timestamp: TDMSTimestamp? = nil
-
-    /// The value as text, with a timestamp shown in `zone`.
-    func text(in zone: TDMSTimeZone) -> String {
-        timestamp?.text(in: zone) ?? value
-    }
+    var isTimestamp = false
 }
 
 enum TDMSDataType: String, Hashable {
@@ -79,17 +73,16 @@ struct TDMSChannelData: Hashable, Sendable {
     /// One number per sample: zero for strings, Unix seconds for timestamps.
     let values: [Double]
     let stringValues: [String]?
-    /// The exact times in a timestamp channel. Formatted only when shown, so changing the
-    /// time zone reads nothing again.
+    /// The exact times in a timestamp channel. Formatted only when shown.
     var timestamps: [TDMSTimestamp]? = nil
     /// Seconds from the start of the channel, when a sample rate is known.
     let times: [Double]?
 
-    /// The text of a sample in a string or timestamp channel, with timestamps shown in
-    /// `zone`. Nil for numbers.
-    func text(at index: Int, in zone: TDMSTimeZone) -> String? {
+    /// The text of a sample in a string or timestamp channel, with timestamps in UTC.
+    /// Nil for numbers.
+    func text(at index: Int) -> String? {
         if let timestamps {
-            return index < timestamps.count ? timestamps[index].text(in: zone) : nil
+            return index < timestamps.count ? timestamps[index].text : nil
         }
         guard let stringValues, index < stringValues.count else { return nil }
         return stringValues[index]

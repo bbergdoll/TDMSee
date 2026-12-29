@@ -61,7 +61,7 @@ No account, no analytics and no tracking. TDMSee makes no network connections an
 No file handy? Choose Open Sample File to try it.
 
 GOOD TO KNOW
-Timestamps can be shown in UTC or local time. Linear scaling stored with DAQmx raw data is applied; other channels show values as stored.
+Timestamps are shown in UTC. Linear scaling stored with DAQmx raw data is applied; other channels show values as stored.
 
 TDMSee is an independent app and is not affiliated with or endorsed by National Instruments.
 ```

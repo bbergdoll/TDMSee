@@ -76,7 +76,7 @@
 <p>In the table, click <b>Index</b> at the top of the first column, or choose <b>View&nbsp;&rsaquo; Table Rows</b>, to show each row's <b>Elapsed Time</b> or <b>Date and Time</b> instead. Channels with different sample rates or start times took the same sample at different times, so the table puts channels that match side by side, each group with its own time column.</p>
 
 <h2>Time zone</h2>
-<p>Timestamps are shown in UTC. The clock menu in the toolbar, which shows the current choice and is available while the table's first column shows <b>Date and Time</b>, or <b>View&nbsp;&rsaquo; Time Zone</b>, switches them to your Mac's time zone, in the table, the inspector and CSV export. Local times end in their UTC offset, such as <code>-05:00</code>.</p>
+<p>Timestamps are in UTC in the table, the inspector and CSV export.</p>
 
 <h2>The read window</h2>
 <p>TDMSee never loads a whole channel at once. It reads a window — a start position and a number of points — and the bar along the bottom of the window is where you move it.</p>
@@ -92,7 +92,7 @@
 <p>The inspector on the right shows the properties stored in the file for each selected channel, together with minimum, maximum, mean and standard deviation. Those are computed over the samples currently loaded — the read window, not the whole channel.</p>
 
 <h2>Exporting</h2>
-<p><b>Export CSV</b> (<kbd>&#8679;&#8984;E</kbd>) writes the selected channels over the current read window to a CSV file, one column per channel. Rows are numbered by index, and timestamps use the chosen time zone.</p>
+<p><b>Export CSV</b> (<kbd>&#8679;&#8984;E</kbd>) writes the selected channels over the current read window to a CSV file, one column per channel. Rows are numbered by index, and timestamps are in UTC.</p>
 
 <h2>Keyboard shortcuts</h2>
 <table>

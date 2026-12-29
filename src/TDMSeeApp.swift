@@ -55,7 +55,6 @@ struct TDMSeeApp: App {
     @AppStorage(TDMSChartSettings.chartToolKey)    private var chartToolRawValue      = TDMSChartTool.zoom.rawValue
 
     @AppStorage(TDMSRowLabel.settingKey)           private var tableRowLabel          = TDMSRowLabel.index
-    @AppStorage(TDMSTimeZone.settingKey)           private var timeZone               = TDMSTimeZone.utc
 
     var body: some Scene {
         WindowGroup {
@@ -188,12 +187,6 @@ struct TDMSeeApp: App {
                     }
                 }
                 .disabled(viewModel.viewMode != .table)
-
-                Picker("Time Zone", selection: $timeZone) {
-                    ForEach(TDMSTimeZone.allCases, id: \.self) { zone in
-                        Text(zone.label).tag(zone)
-                    }
-                }
             }
 
         }

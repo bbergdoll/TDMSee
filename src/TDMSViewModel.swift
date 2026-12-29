@@ -496,7 +496,7 @@ final class TDMSViewModel: ObservableObject {
         guard let file = tdmsFile else { return }
         let channels = selectedChannels
         let data = channels.compactMap { channelData[$0.id] }
-        exportDocument = CSVDocument(file: file, channels: channels, data: data, zone: .chosen)
+        exportDocument = CSVDocument(file: file, channels: channels, data: data)
     }
 
     /// Converts wildcard filter text into a regular-expression pattern.

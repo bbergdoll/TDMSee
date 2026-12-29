@@ -1,35 +1,5 @@
 import Foundation
 
-/// The time zone timestamps are shown in. TDMS stores them in UTC and has no field for
-/// the zone they were recorded in, so these are the only two a file can offer.
-enum TDMSTimeZone: String, CaseIterable, Sendable {
-    case utc
-    /// This device's time zone.
-    case local
-
-    static let settingKey = "tdms.timeZone"
-
-    /// The zone chosen in the app, for code outside a view.
-    static var chosen: TDMSTimeZone {
-        UserDefaults.standard.string(forKey: settingKey).flatMap(TDMSTimeZone.init) ?? .utc
-    }
-
-    var label: String {
-        switch self {
-        case .utc:   return "UTC"
-        case .local: return "Local Time"
-        }
-    }
-
-    /// For the toolbar, where space is short.
-    var shortLabel: String {
-        switch self {
-        case .utc:   return "UTC"
-        case .local: return "Local"
-        }
-    }
-}
-
 /// A TDMS timestamp: seconds since 1904-01-01 UTC plus a 2^-64 fraction.
 struct TDMSTimestamp: Hashable, Sendable {
     let seconds: Int64
@@ -68,36 +38,25 @@ struct TDMSTimestamp: Hashable, Sendable {
 
     // MARK: text
 
-    /// `yyyy-MM-dd HH:mm:ss.SSS`, as shown in the table, the inspector and CSV export.
-    /// Local times are followed by their UTC offset, which keeps times apart in the hour
-    /// that repeats when daylight saving time ends.
-    func text(in zone: TDMSTimeZone) -> String {
-        text(in: zone == .local ? TimeZone.current : nil)
-    }
-
-    /// `text(in:)` for any time zone; nil is UTC, without an offset.
-    func text(in zone: TimeZone?) -> String {
+    /// `yyyy-MM-dd HH:mm:ss.SSS` in UTC, as shown in the table, the inspector and CSV
+    /// export. TDMS has no field for the zone a time was recorded in.
+    var text: String {
         let total = unixSeconds
         guard total.isFinite, abs(total) < Self.latest else { return "" }
         let whole = total.rounded(.down)
         let milliseconds = min(999, max(0, Int((total - whole) * 1000)))
-        return Self.text(unixSeconds: Int64(whole), decimals: String(format: "%03d", milliseconds), zone: zone)
+        return Self.text(unixSeconds: Int64(whole), decimals: String(format: "%03d", milliseconds))
     }
 
-    /// Like `text(in:)` but rounded to the microsecond, for the times of samples, which
+    /// Like `text` but rounded to the microsecond, for the times of samples, which
     /// are often closer together than a millisecond.
-    func microsecondText(in zone: TDMSTimeZone) -> String {
-        microsecondText(in: zone == .local ? TimeZone.current : nil)
-    }
-
-    func microsecondText(in zone: TimeZone?) -> String {
+    var microsecondText: String {
         guard abs(unixSeconds) < Self.latest else { return "" }
         let product = fraction.multipliedFullWidth(by: 1_000_000)
         let microseconds = product.high + (product.low >= 1 << 63 ? 1 : 0)
         let whole = seconds - Int64(TDMSFormat.epochOffset) + Int64(microseconds / 1_000_000)
         return Self.text(unixSeconds: whole,
-                         decimals: String(format: "%06d", Int(microseconds % 1_000_000)),
-                         zone: zone)
+                         decimals: String(format: "%06d", Int(microseconds % 1_000_000)))
     }
 
     /// Times further than this from 1970, in seconds, are garbage and shown as nothing.
@@ -105,11 +64,9 @@ struct TDMSTimestamp: Hashable, Sendable {
 
     /// Computed directly so that formatting a million timestamps doesn't go through
     /// DateFormatter.
-    private static func text(unixSeconds: Int64, decimals: String, zone: TimeZone?) -> String {
-        let offset = zone?.secondsFromGMT(for: Date(timeIntervalSince1970: Double(unixSeconds))) ?? 0
-        let shifted = unixSeconds + Int64(offset)
-        var days = shifted / 86_400
-        var secondsOfDay = shifted % 86_400
+    private static func text(unixSeconds: Int64, decimals: String) -> String {
+        var days = unixSeconds / 86_400
+        var secondsOfDay = unixSeconds % 86_400
         if secondsOfDay < 0 {
             secondsOfDay += 86_400
             days -= 1
@@ -118,14 +75,7 @@ struct TDMSTimestamp: Hashable, Sendable {
         let text = String(format: "%04d-%02d-%02d %02d:%02d:%02d.",
                           year, month, day,
                           Int(secondsOfDay / 3600), Int(secondsOfDay % 3600 / 60), Int(secondsOfDay % 60))
-        return text + decimals + (zone == nil ? "" : offsetText(offset))
-    }
-
-    /// "-05:00", or with seconds for local mean time, before zones were standardised.
-    private static func offsetText(_ offset: Int) -> String {
-        let size = abs(offset)
-        let text = String(format: "%@%02d:%02d", offset < 0 ? "-" : "+", size / 3600, size % 3600 / 60)
-        return size % 60 == 0 ? text : text + String(format: ":%02d", size % 60)
+        return text + decimals
     }
 
     /// Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
@@ -235,14 +185,14 @@ enum TDMSRowTimes: Hashable, Sendable {
         }
     }
 
-    func text(forSample sample: Int, in zone: TDMSTimeZone) -> String {
+    func text(forSample sample: Int) -> String {
         switch self {
         case .index:
             return String(sample)
         case let .elapsed(interval, offset):
             return String(format: "%.6f", offset + Double(sample) * interval)
         case let .dateTime(interval, start):
-            return start.adding(seconds: Double(sample) * interval).microsecondText(in: zone)
+            return start.adding(seconds: Double(sample) * interval).microsecondText
         }
     }
 }

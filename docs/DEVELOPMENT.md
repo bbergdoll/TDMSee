@@ -84,8 +84,8 @@ Not applied: NI scaling properties on regular (non-DAQmx) channels — raw store
 are shown.
 
 Timestamps are surfaced two ways: exact `TDMSTimestamp` values, and seconds since the Unix
-epoch as numeric values so they can be plotted. The exact ones are formatted, in UTC or
-local time, only when displayed, so changing the time zone reads nothing again.
+epoch as numeric values so they can be plotted. The exact ones are formatted, in UTC,
+only when displayed.
 
 The graph places each channel by its `wf_start_time` and `wf_start_offset`, with zero at
 the earliest channel shown. A start time of zero, which LabVIEW writes when nobody set one,

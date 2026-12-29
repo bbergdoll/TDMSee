@@ -12,10 +12,9 @@ struct CSVDocument: FileDocument {
         self.text = text
     }
 
-    /// Builds CSV text from the selected TDMS channels and their loaded data, with
-    /// timestamps in `zone`.
-    init(file: TDMSFile, channels: [TDMSChannel], data: [TDMSChannelData], zone: TDMSTimeZone) {
-        self.text = CSVExporter.export(file: file, channels: channels, data: data, zone: zone)
+    /// Builds CSV text from the selected TDMS channels and their loaded data.
+    init(file: TDMSFile, channels: [TDMSChannel], data: [TDMSChannelData]) {
+        self.text = CSVExporter.export(file: file, channels: channels, data: data)
     }
 
     /// Loads CSV text from a FileDocument read configuration.
@@ -37,8 +36,8 @@ struct CSVDocument: FileDocument {
 
 enum CSVExporter {
     /// Serializes selected channels into a rectangular CSV table. Timestamps are written
-    /// in `zone`.
-    static func export(file: TDMSFile, channels: [TDMSChannel], data: [TDMSChannelData], zone: TDMSTimeZone) -> String {
+    /// in UTC.
+    static func export(file: TDMSFile, channels: [TDMSChannel], data: [TDMSChannelData]) -> String {
         let dataMap = Dictionary(uniqueKeysWithValues: zip(data.map { $0.channelID }, data))
 
         let header = (["Index"] + channels.map { channel in
@@ -56,7 +55,7 @@ enum CSVExporter {
             var row: [String] = [String(index)]
             for channel in channels {
                 if let series = dataMap[channel.id] {
-                    if let text = series.text(at: index, in: zone) {
+                    if let text = series.text(at: index) {
                         row.append(text)
                     } else if index < series.values.count {
                         row.append(String(series.values[index]))
