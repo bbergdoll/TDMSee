@@ -35,17 +35,15 @@ struct TDMSMainView: View {
 
     private var contentColumn: some View {
         TDMSDetailView(viewModel: viewModel)
+#if os(macOS)
             .navigationSplitViewColumnWidth(min: 380, ideal: 760)
-#if os(iOS)
+#else
+            // Wide enough for the toolbar below. In a narrower window the channel list
+            // floats over this column instead of squeezing it until the buttons overlap.
+            .navigationSplitViewColumnWidth(min: 460, ideal: 760)
             // macOS surfaces every control in the unified window title bar. iPad has no
-            // such bar, so the essential actions live in this column's navigation bar and
-            // the channel filter becomes a standard search field.
+            // such bar, so the essential actions live in this column's navigation bar.
             .toolbar { iOSToolbarContent }
-            .searchable(
-                text: $viewModel.searchText,
-                placement: .navigationBarDrawer(displayMode: .automatic),
-                prompt: "Filter Channels (e.g. CAN*)"
-            )
 #endif
     }
 
@@ -145,6 +143,9 @@ struct TDMSMainView: View {
                     applyOrientationLayout()
                 }
         }
+        // The keyboard shortens the space on offer, which would read as a rotation to
+        // landscape and pop the inspector open while typing in the channel filter.
+        .ignoresSafeArea(.keyboard)
     }
 
     /// iPad default layout: Channels always shown; metadata inspector shown only in
@@ -154,10 +155,9 @@ struct TDMSMainView: View {
         showInspector = isLandscape
     }
 
-    /// Compact iPad toolbar. The macOS `toolbarContent` packs the file-info block and a
-    /// wide filter field into the unified title bar; neither fits an iPad column nav bar,
-    /// so here the essentials are split into leading/centered/trailing slots and the
-    /// filter is handled by `.searchable` instead.
+    /// Compact iPad toolbar. The macOS `toolbarContent` packs the file-info block into
+    /// the unified title bar; it doesn't fit an iPad column nav bar, so here the
+    /// essentials are split into leading/centered/trailing slots.
     @ToolbarContentBuilder
     private var iOSToolbarContent: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
@@ -279,18 +279,6 @@ struct TDMSMainView: View {
 
             inspectorToggle
                 .keyboardShortcut("i", modifiers: [.command, .option])
-        }
-
-        ToolbarItem(placement: .primaryAction) {
-            // Nothing to filter until a file is open, and the same guard is already on
-            // the view picker and the export button above.
-            if viewModel.tdmsFile != nil {
-                TextField("Channel Filter (e.g. CAN*)", text: $viewModel.searchText)
-                    .textFieldStyle(.roundedBorder)
-                    // Just wide enough for the prompt: the toolbar drops the field
-                    // altogether when it doesn't fit.
-                    .frame(minWidth: 200)
-            }
         }
     }
 #endif
