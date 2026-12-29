@@ -1431,13 +1431,18 @@ final class SwiftTDMSReader: TDMSReader {
                 values.removeLast(available - written)
             }
             let times = Self.makeTimes(for: channelID, startIndex: start, sampleCount: values.count, in: file)
+            // Strings and timestamps have text of their own.
+            let format = strings.isEmpty && timestamps.isEmpty
+                ? TDMSNumberFormat(values: values, dataType: Self.mapDataType(channel.dataType))
+                : TDMSNumberFormat()
             progress(1.0)
             return TDMSChannelData(
                 channelID: channelID,
                 values: values,
                 stringValues: strings.isEmpty ? nil : strings,
                 timestamps: timestamps.isEmpty ? nil : timestamps,
-                times: times
+                times: times,
+                format: format
             )
         }
     }

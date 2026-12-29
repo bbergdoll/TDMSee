@@ -3,6 +3,7 @@ import SwiftUI
 struct TDMSInspectorView: View {
     @ObservedObject var viewModel: TDMSViewModel
     @AppStorage(TDMSTimeZone.settingKey) private var timeZone = TDMSTimeZone.utc
+    @AppStorage(TDMSNumberFormat.fullPrecisionKey) private var fullPrecision = false
     @State private var showFileProperties = false
     @State private var showChannelMetadata = true
 
@@ -13,7 +14,7 @@ struct TDMSInspectorView: View {
                     Section {
                         DisclosureGroup("File Properties", isExpanded: $showFileProperties) {
                             ForEach(file.properties) { property in
-                                PropertyRow(property: property, timeZone: timeZone)
+                                PropertyRow(property: property, timeZone: timeZone, fullPrecision: fullPrecision)
                             }
                         }
                     }
@@ -54,18 +55,19 @@ struct TDMSInspectorView: View {
                                         DetailRow(label: "Sample Rate", value: String(format: "%.2f Hz", sampleRate))
                                     }
 
-                                    if let stats = viewModel.statistics(for: channel.id) {
+                                    if let stats = viewModel.statistics(for: channel.id),
+                                       let format = viewModel.channelData[channel.id]?.format {
                                         Divider().padding(.vertical, 2)
-                                        DetailRow(label: "Min", value: String(format: "%.4f", stats.min))
-                                        DetailRow(label: "Max", value: String(format: "%.4f", stats.max))
-                                        DetailRow(label: "Mean", value: String(format: "%.4f", stats.mean))
-                                        DetailRow(label: "Std Dev", value: String(format: "%.4f", stats.stdDev))
+                                        DetailRow(label: "Min", value: format.text(for: stats.min, fullPrecision: fullPrecision))
+                                        DetailRow(label: "Max", value: format.text(for: stats.max, fullPrecision: fullPrecision))
+                                        DetailRow(label: "Mean", value: format.derivedText(for: stats.mean, fullPrecision: fullPrecision))
+                                        DetailRow(label: "Std Dev", value: format.derivedText(for: stats.stdDev, fullPrecision: fullPrecision))
                                     }
 
                                     if !channel.properties.isEmpty {
                                         Divider().padding(.vertical, 2)
                                         ForEach(channel.properties) { property in
-                                            PropertyRow(property: property, timeZone: timeZone)
+                                            PropertyRow(property: property, timeZone: timeZone, fullPrecision: fullPrecision)
                                         }
                                     }
                                 }
@@ -86,25 +88,36 @@ struct TDMSInspectorView: View {
 private struct PropertyRow: View {
     let property: TDMSProperty
     let timeZone: TDMSTimeZone
+    let fullPrecision: Bool
 
     var body: some View {
-        let text = property.text(in: timeZone)
+        let text = property.text(in: timeZone, fullPrecision: fullPrecision)
         let row = DetailRow(label: property.name, value: text, wraps: property.timestamp != nil)
-        if property.double != nil, text != property.value {
-            row
-                .contentShape(Rectangle())
-                .help("Stored as \(property.value)")
+        row.offersStoredValue(property.double != nil && text != property.value ? property.value : nil)
+    }
+}
+
+extension View {
+    /// Shows the number a file stores when pointed at, and a command to copy it. Does
+    /// nothing when `stored` is nil: the number is already shown in full.
+    @ViewBuilder
+    func offersStoredValue(_ stored: String?) -> some View {
+        if let stored {
+            contentShape(Rectangle())
+                .help("Stored as \(stored)")
                 .contextMenu {
-                    Button("Copy Stored Value (\(property.value))", systemImage: "doc.on.doc") {
-                        copy(property.value)
+                    Section(stored) {
+                        Button("Copy Stored Value", systemImage: "doc.on.doc") {
+                            copyToPasteboard(stored)
+                        }
                     }
                 }
         } else {
-            row
+            self
         }
     }
 
-    private func copy(_ text: String) {
+    private func copyToPasteboard(_ text: String) {
         #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)

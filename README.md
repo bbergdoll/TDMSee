@@ -138,8 +138,21 @@ Right-click a tab to rename it.
 
 The inspector on the right shows the file's properties and each selected channel's
 minimum, maximum, mean and standard deviation. Statistics cover only the range being
-shown, not the whole channel. Decimal properties are rounded to nine significant digits;
-right-click one that was rounded, or touch and hold it, to copy the stored value.
+shown, not the whole channel. Decimal properties are rounded to nine significant digits.
+
+</details>
+
+<details>
+<summary><b>How many digits are shown</b></summary>
+
+Each column of the table gets the decimals its loaded values need, up to 15 significant
+digits (9 for 32-bit floats). Where that takes more than six decimals, digits far below the
+typical step from one row to the next are left out. Very large and very small values use
+scientific notation. The graph's cursor and the statistics follow the same steps.
+
+Right-click a number that was rounded, or touch and hold it, to copy the stored value. To
+see all the digits, turn on **Always Show Full Precision** in the menu at the top of the
+table's first column, or in the Mac's **View** menu. CSV exports always have every digit.
 
 </details>
 

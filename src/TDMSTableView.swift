@@ -4,6 +4,7 @@ struct TDMSTableView: View {
     @ObservedObject var viewModel: TDMSViewModel
     @AppStorage(TDMSRowLabel.settingKey) private var rowLabel = TDMSRowLabel.index
     @AppStorage(TDMSTimeZone.settingKey) private var timeZone = TDMSTimeZone.utc
+    @AppStorage(TDMSNumberFormat.fullPrecisionKey) private var fullPrecision = false
 
     /// The number of loaded samples in the longest of `channels`.
     private func rowCount(of channels: [TDMSChannel]) -> Int {
@@ -35,7 +36,7 @@ struct TDMSTableView: View {
         ScrollView(.horizontal) {
             VStack(alignment: .leading, spacing: 0) {
                 TDMSTableHeader(groups: groups, groupNames: groupNames(for: channels),
-                                timeZone: timeZone, rowLabel: $rowLabel)
+                                timeZone: timeZone, rowLabel: $rowLabel, fullPrecision: $fullPrecision)
                     .glassEffect(in: Rectangle())
                 Divider()
 
@@ -81,6 +82,7 @@ struct TDMSTableView: View {
         var hasher = Hasher()
         hasher.combine(rowCount)
         hasher.combine(timeZone)
+        hasher.combine(fullPrecision)
         for group in groups {
             hasher.combine(group.times)
             for channel in group.channels {
@@ -108,16 +110,23 @@ struct TDMSTableView: View {
             ))
             for channel in group.channels {
                 var text = ""
+                var stored: String?
+                var isNumber = false
                 if let series = dataMap[channel.id] {
                     if let seriesText = series.text(at: index, in: timeZone) {
                         text = seriesText
                     } else if index < series.values.count {
-                        text = String(format: "%.6f", series.values[index])
+                        let value = series.values[index]
+                        text = series.format.text(for: value, fullPrecision: fullPrecision)
+                        stored = series.format.storedText(for: value, shownAs: text)
+                        isNumber = true
                     }
                 }
                 cells.append(.init(text: text,
                                    width: TDMSTableColumn.width(of: channel, in: timeZone),
-                                   isRowLabel: false))
+                                   isRowLabel: false,
+                                   isNumber: isNumber,
+                                   stored: stored))
             }
         }
         // With several label columns, tell them apart from the values around them.
@@ -147,6 +156,7 @@ struct TDMSTableHeader: View {
     var groupNames: [UUID: String] = [:]
     let timeZone: TDMSTimeZone
     @Binding var rowLabel: TDMSRowLabel
+    @Binding var fullPrecision: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -167,13 +177,15 @@ struct TDMSTableHeader: View {
         VStack(alignment: .leading, spacing: 2) {
             Menu {
                 rowLabelChoices
+                Divider()
+                Toggle("Always Show Full Precision", isOn: $fullPrecision)
             } label: {
                 Text(group.times.kind.label)
                     .font(.caption)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("Show each row's index or time")
+            .help("Show each row's index or time, and how precise the numbers are")
 
             if let rate = group.rate {
                 Text(String(format: "%.2f Hz", rate))
@@ -213,7 +225,9 @@ struct TDMSTableHeader: View {
     }
 
     private func channelHeader(for channel: TDMSChannel) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        // Over the values, which are on the right when they are numbers.
+        let isText = channel.dataType == .string || channel.dataType == .timestamp
+        return VStack(alignment: isText ? .leading : .trailing, spacing: 2) {
             // Group above the channel name, styled like the unit line so the
             // channel name stays the prominent label. A blank placeholder keeps
             // every header the same height, as with the unit below.
@@ -234,11 +248,11 @@ struct TDMSTableHeader: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .frame(width: TDMSTableColumn.width(of: channel, in: timeZone), alignment: .leading)
+        .frame(width: TDMSTableColumn.width(of: channel, in: timeZone), alignment: isText ? .leading : .trailing)
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         // Stretch to the tallest header so every colour block is the same size.
-        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(channel.color.opacity(0.12))
     }
 }
@@ -248,6 +262,10 @@ struct TDMSTableRow: View {
         let text: String
         let width: CGFloat
         let isRowLabel: Bool
+        /// Numbers sit on the right, so that a column's decimal points line up.
+        var isNumber = false
+        /// The number as stored, when `text` is rounded.
+        var stored: String? = nil
     }
 
     let cells: [Cell]
@@ -258,11 +276,12 @@ struct TDMSTableRow: View {
             ForEach(cells.indices, id: \.self) { index in
                 let cell = cells[index]
                 Text(cell.text)
-                    .font(.caption)
+                    .font(cell.isNumber ? .caption.monospacedDigit() : .caption)
                     .foregroundStyle(cell.isRowLabel && dimsRowLabels ? .secondary : .primary)
-                    .frame(width: cell.width, alignment: .leading)
+                    .frame(width: cell.width, alignment: cell.isNumber ? .trailing : .leading)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
+                    .offersStoredValue(cell.stored)
             }
         }
         .background(Color.primary.opacity(0.03))

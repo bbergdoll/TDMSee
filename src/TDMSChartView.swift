@@ -84,6 +84,7 @@ struct TDMSUnitChart: View {
     @AppStorage(TDMSChartSettings.zoomModeKey)     private var zoomModeRawValue  = TDMSChartZoomMode.xAndY.rawValue
     @AppStorage(TDMSChartSettings.chartStyleKey)   private var chartStyleRawValue = TDMSChartStyle.line.rawValue
     @AppStorage(TDMSChartSettings.chartToolKey)     private var chartToolRawValue = TDMSChartTool.zoom.rawValue
+    @AppStorage(TDMSNumberFormat.fullPrecisionKey)  private var fullPrecision = false
     @AppStorage(TDMSChartSettings.zoomDirectionKey) private var zoomDirectionRawValue = TDMSZoomDirection.zoomIn.rawValue
     /// The viewport when a pan drag or a pinch began. Each update is measured from
     /// there rather than accumulated, so the view tracks the pointer or fingers exactly.
@@ -1109,7 +1110,7 @@ struct TDMSUnitChart: View {
                             Text(labels[channel.id] ?? channel.name)
                                 .font(.caption)
                             Spacer()
-                            Text(String(format: "%.6f", y))
+                            Text(dataMap[channel.id]?.format.derivedText(for: y, fullPrecision: fullPrecision) ?? "")
                                 .font(.caption.monospacedDigit())
                         }
                     }

@@ -54,6 +54,7 @@ struct TDMSeeApp: App {
 
     @AppStorage(TDMSRowLabel.settingKey)           private var tableRowLabel          = TDMSRowLabel.index
     @AppStorage(TDMSTimeZone.settingKey)           private var timeZone               = TDMSTimeZone.utc
+    @AppStorage(TDMSNumberFormat.fullPrecisionKey) private var fullPrecision          = false
 
     var body: some Scene {
         WindowGroup {
@@ -192,6 +193,8 @@ struct TDMSeeApp: App {
                         Text(zone.label).tag(zone)
                     }
                 }
+
+                Toggle("Always Show Full Precision", isOn: $fullPrecision)
             }
 
         }

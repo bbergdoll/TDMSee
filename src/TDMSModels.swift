@@ -53,9 +53,10 @@ struct TDMSProperty: Identifiable, Hashable, Sendable {
     /// The time itself, when the property is a timestamp.
     var timestamp: TDMSTimestamp? = nil
 
-    /// The value as text, with a timestamp shown in `zone` and a double rounded.
-    func text(in zone: TDMSTimeZone) -> String {
-        timestamp?.text(in: zone) ?? double.map(Self.roundedText) ?? value
+    /// The value as text, with a timestamp shown in `zone` and a double rounded unless
+    /// `fullPrecision` is set.
+    func text(in zone: TDMSTimeZone, fullPrecision: Bool = false) -> String {
+        timestamp?.text(in: zone) ?? (fullPrecision ? nil : double.map { Self.roundedText($0) }) ?? value
     }
 
     /// Nine significant digits, so a rate stored as 19.999999997777 reads 20.0. Digits
@@ -95,6 +96,8 @@ struct TDMSChannelData: Hashable, Sendable {
     var timestamps: [TDMSTimestamp]? = nil
     /// Seconds from the start of the channel, when a sample rate is known.
     let times: [Double]?
+    /// How the numbers are shown.
+    var format = TDMSNumberFormat()
 
     /// The text of a sample in a string or timestamp channel, with timestamps shown in
     /// `zone`. Nil for numbers.

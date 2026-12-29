@@ -152,7 +152,8 @@ final class MockTDMSReader: TDMSReader {
             let upper = min(count, lower + requestedCount)
             let slicedValues = Array(values[lower..<upper])
             let slicedTimes = Array(times[lower..<upper])
-            return TDMSChannelData(channelID: channelID, values: slicedValues, stringValues: nil, times: slicedTimes)
+            return TDMSChannelData(channelID: channelID, values: slicedValues, stringValues: nil, times: slicedTimes,
+                                   format: TDMSNumberFormat(values: slicedValues, dataType: .float64))
         }
     }
 
